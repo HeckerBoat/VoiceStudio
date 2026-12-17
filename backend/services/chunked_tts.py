@@ -7,13 +7,15 @@ multi-channel — to the effect chain), and the sample rate comes from the
 engine's declared rate rather than the first chunk (fixes a latent upstream
 bug where a mid-run rate change was silently ignored).
 
-Splits long text into sentence-boundary chunks and joins the per-chunk audio
-with a short crossfade. Pure functions — the generation loop itself lives in
-``api/routers/generation.py`` next to the existing ``[pause]`` span stitcher,
-so this module stays unit-testable without a model.
+Splits text into one chunk per sentence and joins the per-sentence audio with
+a short crossfade — long-form TTS quality degrades when one engine call carries
+several sentences (requirement 12). A single sentence longer than
+``max_chunk_chars`` is split further at clause/whitespace boundaries. Pure
+functions — the generation loop itself lives in ``api/routers/generation.py``
+next to the existing ``[pause]`` span stitcher, so this module stays
+unit-testable without a model.
 
-Short text (<= max_chunk_chars) never reaches this module's concat path; the
-callers keep their unchanged single-shot fast path.
+``max_chunk_chars=0`` disables chunking and sends the whole text to the engine.
 """
 
 from __future__ import annotations
@@ -26,7 +28,10 @@ from typing import List
 
 logger = logging.getLogger("omnivoice.chunked_tts")
 
-# Default chunk size in characters. 0 disables chunking entirely.
+# Default ceiling for a SINGLE chunk in characters. Text is split into one
+# chunk per sentence (see ``split_text_into_chunks``); this limit only kicks in
+# for a sentence that is itself longer than the ceiling. 0 disables chunking
+# entirely (whole text to the engine).
 DEFAULT_MAX_CHUNK_CHARS = 800
 
 # Default crossfade between chunks. 0 = hard cut.
@@ -122,6 +127,31 @@ def trim_edge_silence(audio, sample_rate: int, *, threshold_db: float = DEFAULT_
     return audio[..., start:end]
 
 
+def concat_with_edge_trim(chunks, sample_rate, *,
+                          crossfade_ms: int = DEFAULT_CROSSFADE_MS,
+                          texts=None, sink=None):
+    """Join per-chunk waveforms after stripping each chunk's engine edge silence.
+
+    Every engine render carries its own lead-in and a trailing tail of
+    near-silence (VoxCPM2's own ``_finalize`` notes generations "often end with
+    a long near-silent tail"; other adapters return the raw render untouched).
+    Concatenating them raw stacks that padding at every sentence boundary — a
+    run of a few such tails produces the multi-second mid-audio stall users
+    hear as a playback pause. Trimming to :data:`DEFAULT_TRIM_KEEP_MS` of
+    context on each side removes the padding while keeping onsets and decays
+    natural.
+
+    All-silent and ``None``/empty chunks pass through unchanged
+    (:func:`trim_edge_silence` guards the all-silent case), so the concat's
+    empty-drop and dropped-chunk reporting still fire exactly as before, and
+    the same ``torch.zeros(1)`` silent guard is returned when nothing renders.
+    """
+    kept = [trim_edge_silence(c, sample_rate) if c is not None else c
+            for c in chunks]
+    return concatenate_audio_chunks(kept, sample_rate, crossfade_ms=crossfade_ms,
+                                    texts=texts, sink=sink)
+
+
 _PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
 
 
@@ -131,22 +161,42 @@ def split_paragraphs(text: str) -> List[str]:
 
 
 def split_text_into_chunks(text: str, max_chars: int = DEFAULT_MAX_CHUNK_CHARS) -> List[str]:
-    """Split *text* at natural boundaries into chunks of at most *max_chars*.
+    """Split *text* into one chunk per sentence, each at most *max_chars*.
 
-    Priority: sentence-end (``.!?`` not after an abbreviation/decimal and not
-    inside brackets, plus fullwidth equivalents) -> clause boundary
-    (``;:,`` / em dash) -> whitespace -> hard cut that avoids splitting a
-    ``[tag]``.
+    Requirement 12: the TTS strategy is to hand every sentence to the engine on
+    its own — long-form TTS quality degrades when a single call carries several
+    sentences — and concatenate the per-sentence audio afterwards. A sentence
+    that is itself longer than *max_chars* falls back to the natural-boundary
+    ladder: sentence-end -> clause boundary (``;:,`` / em dash) -> whitespace ->
+    hard cut that avoids splitting a ``[tag]``.
+
+    ``max_chars <= 0`` disables chunking (the whole text goes to the engine).
     """
     text = text.strip()
     if not text:
         return []
+    if max_chars <= 0:
+        return [text]
     # #505: dense-script text packs far more speech per char, so cap the chunk
     # smaller to keep each chunk's spoken length in the model's reliable range.
     max_chars = _effective_max_chars(text, max_chars)
-    if max_chars <= 0 or len(text) <= max_chars:
-        return [text]
 
+    chunks: List[str] = []
+    for sentence in _split_into_sentences(text):
+        if len(sentence) <= max_chars:
+            chunks.append(sentence)
+        else:
+            chunks.extend(_split_long_segment(sentence, max_chars))
+    return _merge_unspeakable(chunks, max_chars)
+
+
+def _split_long_segment(text: str, max_chars: int) -> List[str]:
+    """Split one over-long sentence into chunks of at most *max_chars*.
+
+    Same greedy boundary ladder the splitter used for whole texts before the
+    per-sentence strategy: last sentence end in the window, then clause
+    boundary, then whitespace, then a bracket-safe hard cut.
+    """
     chunks: List[str] = []
     remaining = text
 
@@ -168,12 +218,15 @@ def split_text_into_chunks(text: str, max_chars: int = DEFAULT_MAX_CHUNK_CHARS) 
         if split_pos == -1:
             split_pos = _safe_hard_cut(segment, max_chars)
 
-        chunk = remaining[: split_pos + 1].strip()
+        end = split_pos + 1
+        while end < len(remaining) and remaining[end] in _CLOSING_MARKS:
+            end += 1
+        chunk = remaining[:end].strip()
         if chunk:
             chunks.append(chunk)
-        remaining = remaining[split_pos + 1:]
+        remaining = remaining[end:]
 
-    return _merge_unspeakable(chunks, max_chars)
+    return chunks
 
 
 #: A character that can actually be voiced — any letter or digit, in any
@@ -260,6 +313,80 @@ def _merge_unspeakable(chunks: List[str], max_chars: int = 0) -> List[str]:
     return out
 
 
+#: Characters that close a quoted / parenthesised sentence and belong with the
+#: sentence they terminate (e.g. an English quote after the full stop, or a
+#: CJK closing quote after a full-width stop).
+_CLOSING_MARKS = "\"'\u201d\u2019\u300d\u300f\uff09)]}"
+
+# Sentence enders: Latin ``.!?`` followed by whitespace, end-of-text, or a
+# closing quote/bracket (so ``He said "hi." Then`` still splits), plus the
+# fullwidth CJK punctuation handled separately as escapes to keep the repo's
+# no-literal-CJK gate clean.
+_SENTENCE_END_RE = re.compile(r"[.!?](?=\s|$|[\"'\u201d\u2019\u300d\u300f])")
+
+
+def _is_abbreviation_or_decimal_period(text: str, pos: int) -> bool:
+    """True when the ``'.'`` at *pos* is an abbreviation or decimal, not an end."""
+    word_start = pos - 1
+    while word_start >= 0 and text[word_start].isalpha():
+        word_start -= 1
+    word = text[word_start + 1: pos].lower()
+    if word in _ABBREVIATIONS:
+        return True
+    return word_start >= 0 and text[word_start].isdigit()
+
+
+def _find_first_sentence_end(text: str) -> int:
+    """Index of the first sentence-ending punctuation, or -1.
+
+    Same guards as :func:`_find_last_sentence_end` (abbreviations, decimals,
+    bracket tags, fullwidth CJK punctuation), but returns the earliest boundary
+    so the caller can emit one sentence at a time.
+    """
+    candidates: List[int] = []
+    for m in _SENTENCE_END_RE.finditer(text):
+        pos = m.start()
+        if text[pos] == "." and _is_abbreviation_or_decimal_period(text, pos):
+            continue
+        if _inside_bracket_tag(text, pos):
+            continue
+        candidates.append(pos)
+        break
+    # Fullwidth sentence enders (ideographic full stop, fullwidth !, ?)
+    # written as escapes to keep the repo's no-literal-CJK gate clean.
+    for m in re.finditer("[\u3002\uff01\uff1f]", text):
+        candidates.append(m.start())
+        break
+    return min(candidates) if candidates else -1
+
+
+def _split_into_sentences(text: str) -> List[str]:
+    """Split *text* into individual sentences, keeping their punctuation.
+
+    A trailing closing quote / bracket stays with its sentence. Text that
+    carries no sentence punctuation at all is returned as one unit (the caller
+    then applies the length ceiling).
+    """
+    sentences: List[str] = []
+    remaining = text
+    while True:
+        remaining = remaining.lstrip()
+        if not remaining:
+            break
+        pos = _find_first_sentence_end(remaining)
+        if pos == -1:
+            sentences.append(remaining)
+            break
+        end = pos + 1
+        while end < len(remaining) and remaining[end] in _CLOSING_MARKS:
+            end += 1
+        sentence = remaining[:end].strip()
+        if sentence:
+            sentences.append(sentence)
+        remaining = remaining[end:]
+    return sentences
+
+
 def _find_last_sentence_end(text: str) -> int:
     """Index of the last sentence-ending punctuation, or -1.
 
@@ -268,17 +395,10 @@ def _find_last_sentence_end(text: str) -> int:
     (ideographic full stop / fullwidth ! and ?) for no-space scripts.
     """
     best = -1
-    for m in re.finditer(r"[.!?](?:\s|$)", text):
+    for m in _SENTENCE_END_RE.finditer(text):
         pos = m.start()
-        if text[pos] == ".":
-            word_start = pos - 1
-            while word_start >= 0 and text[word_start].isalpha():
-                word_start -= 1
-            word = text[word_start + 1: pos].lower()
-            if word in _ABBREVIATIONS:
-                continue
-            if word_start >= 0 and text[word_start].isdigit():
-                continue
+        if text[pos] == "." and _is_abbreviation_or_decimal_period(text, pos):
+            continue
         if _inside_bracket_tag(text, pos):
             continue
         best = pos

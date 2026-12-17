@@ -284,6 +284,23 @@ def _audio_tokenizer_cls():
     return HiggsAudioV2TokenizerModel
 
 
+def _cached_snapshot_dir(checkpoint) -> Optional[str]:
+    """Local snapshot directory for a COMPLETE cache of ``checkpoint``, else None.
+
+    ``snapshot_download(..., local_files_only=True)`` never constructs an HTTP
+    session, so this probe cannot be broken by a proxy/tls/connectivity fault.
+    """
+    if os.path.isdir(checkpoint):
+        return checkpoint
+    from huggingface_hub import snapshot_download
+
+    try:
+        return snapshot_download(checkpoint, local_files_only=True)
+    except Exception:
+        # Miss/incomplete (LocalEntryNotFoundError et al.) → not fully cached.
+        return None
+
+
 def _resolve_snapshot_dir(checkpoint) -> str:
     """Local snapshot directory for ``checkpoint`` (a local dir or a HF repo id).
 
@@ -296,15 +313,12 @@ def _resolve_snapshot_dir(checkpoint) -> str:
     through to the original network ``snapshot_download``, whose errors
     (auth, connectivity, proxy) surface exactly as before.
     """
-    if os.path.isdir(checkpoint):
-        return checkpoint
     from huggingface_hub import snapshot_download
 
-    try:
-        return snapshot_download(checkpoint, local_files_only=True)
-    except Exception:
-        # Miss/incomplete (LocalEntryNotFoundError et al.) → network path.
-        return snapshot_download(checkpoint)
+    cached = _cached_snapshot_dir(checkpoint)
+    if cached is not None:
+        return cached
+    return snapshot_download(checkpoint)
 
 
 _DEFAULT_ASR_MODEL = "openai/whisper-large-v3-turbo"
@@ -513,9 +527,19 @@ class OmniVoice(PreTrainedModel):
             os.environ["TQDM_DISABLE"] = "1"
 
         try:
-            model = super().from_pretrained(
-                pretrained_model_name_or_path, *args, **kwargs
+            # Pass a directory, not a repo ID, when the snapshot is fully
+            # cached: given a repo ID, transformers/huggingface_hub resolve the
+            # ``main`` revision against the Hub for every file — a live request
+            # even when all of them are on disk — so an installed model failed
+            # to load with httpx.ConnectTimeout / WinError 10060 whenever
+            # huggingface.co was unreachable (each cold load after offload).
+            # A cache miss keeps the repo ID so first installs download exactly
+            # as before.
+            load_path = (
+                _cached_snapshot_dir(pretrained_model_name_or_path)
+                or pretrained_model_name_or_path
             )
+            model = super().from_pretrained(load_path, *args, **kwargs)
 
             if not train_mode:
                 # Resolve local path for audio tokenizer subdirectory —
@@ -523,9 +547,7 @@ class OmniVoice(PreTrainedModel):
                 # installed model (#959; see _resolve_snapshot_dir).
                 resolved_path = _resolve_snapshot_dir(pretrained_model_name_or_path)
 
-                model.text_tokenizer = AutoTokenizer.from_pretrained(
-                    pretrained_model_name_or_path
-                )
+                model.text_tokenizer = AutoTokenizer.from_pretrained(load_path)
 
                 audio_tokenizer_path = os.path.join(resolved_path, "audio_tokenizer")
 
@@ -587,7 +609,10 @@ class OmniVoice(PreTrainedModel):
         )
         self._asr_pipe = hf_pipeline(
             "automatic-speech-recognition",
-            model=model_name,
+            # Same cache-first rule as the TTS load: a fully cached checkpoint
+            # is handed over as a directory so an unreachable Hub can't fail a
+            # local-only transcription.
+            model=_cached_snapshot_dir(model_name) or model_name,
             dtype=asr_dtype,
             device_map=self.device,
         )

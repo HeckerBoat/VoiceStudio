@@ -110,24 +110,21 @@ RECV_TIMEOUT_S = 60.0
 
 #: Floor for the generate() deadline of a sidecar that does not choose its own.
 #:
-#: It must not undercut the budget the job was already granted by
-#: services.model_manager.generate_timeout_s — 300s on an accelerated host,
-#: 600s on a CPU one — or the watchdog kills a synthesis the caller still
-#: considers valid, which is #2103. 600s is that CPU floor.
+#: It must not undercut the bound the job was already granted by
+#: services/model_manager.generate_timeout_s — since the compute-time budget was
+#: removed that is the 24 h stuck-task cap — or the watchdog kills a synthesis
+#: the caller still considers valid, which is #2103. _effective_recv_timeout_s
+#: therefore derives the real per-request deadline and falls back to this value
+#: when the bound cannot be computed.
 #:
-#: A floor, not the whole answer: that budget also scales with text length, so
-#: _effective_recv_timeout_s derives the real per-request deadline and falls
-#: back to this value when the budget cannot be computed.
+#: Every engine that overrode the hook picked somewhere in 300s..900s; only the
+#: ones that stayed silent got 60s.
 #:
-#: Every engine that overrode the hook picked somewhere in 300s..900s, i.e. at
-#: or above the accelerated budget; only the ones that stayed silent got 60s.
-#:
-#: A literal rather than an import of model_manager.CPU_JOB_TIMEOUT_S: that
-#: value is read from the environment at import time and monkeypatched by
-#: tests, and a class-attribute default that moves with the environment is
-#: harder to reason about than one that does not. This module also reaches
-#: model_manager only lazily, from inside functions. The two are held in
-#: lockstep by backend/tests/test_subprocess_recv_timeout.py instead.
+#: A literal rather than an import of model_manager.JOB_WEDGE_CAP_S: a
+#: class-attribute default that moves with the environment is harder to reason
+#: about than one that does not. This module also reaches model_manager only
+#: lazily, from inside functions. The two are held in lockstep by
+#: backend/tests/test_subprocess_recv_timeout.py instead.
 GENERATE_RECV_TIMEOUT_S = 600.0
 
 
@@ -456,6 +453,38 @@ class SubprocessBackend(TTSBackend):
         capability. Most subprocess engines have no extra authorization.
         """
 
+    def _sidecar_env_overrides(self) -> dict:
+        """Extra environment for THIS engine's sidecar (subclass hook).
+
+        Read at every spawn, so a subclass can change its sidecar's launch
+        configuration between respawns — e.g. dropping reduced precision after
+        a kernel fault proved this host cannot run it. Empty by default; the
+        inherited parent environment is untouched either way.
+        """
+        return {}
+
+    @staticmethod
+    def _is_fatal_engine_error(reply: dict) -> bool:
+        """Whether an error frame means the sidecar can never serve again.
+
+        A lost accelerator context poisons the whole process: the first failing
+        kernel is what Python reports, and every later launch fails with the
+        same sentence. Reusing that sidecar is what turned one transient GPU
+        fault into "all N chapters failed to render" — each chapter simply
+        repeated it. An engine that tracks its own device state can flag the
+        frame (``fatal: true``); for the rest, CUDA's own wording is evidence
+        enough, and :func:`core.failure.is_accelerator_context_fault` excludes
+        the recoverable neighbours (an OOM, an arch mismatch). Never raises.
+        """
+        if reply.get("fatal"):
+            return True
+        try:
+            from core.failure import is_accelerator_context_fault
+
+            return is_accelerator_context_fault(str(reply.get("message") or ""))
+        except Exception:  # noqa: BLE001 — classification must not fail a generate
+            return False
+
     def idle_seconds(self) -> float:
         """Seconds since the last sidecar activity (spawn or frame I/O)."""
         return time.monotonic() - self._last_used
@@ -509,6 +538,20 @@ class SubprocessBackend(TTSBackend):
         #     past our length-prefix reads.
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
+        # The UTF-8 stdio guarantee the backend gives itself (#1155), extended
+        # to every sidecar interpreter. Chinese/Japanese Windows defaults a
+        # child process's stdio AND `open()` to cp936/cp932, so an engine that
+        # prints or writes user text containing a character outside the ANSI
+        # code page (a narration script with U+2011, an emoji, …) died with
+        # `UnicodeEncodeError: 'gbk' codec can't encode character '\u2011'`
+        # and surfaced as a failed synthesis. UTF-8 mode fixes stdio and all
+        # default-encoded file I/O at once — which also covers third-party
+        # engine code we cannot patch. An explicit user value wins.
+        env.setdefault("PYTHONUTF8", "1")
+        # Per-engine launch configuration (e.g. an engine that fell back to
+        # full precision after a kernel fault). Applied after the defaults so a
+        # subclass can override them, and per spawn so it survives a respawn.
+        env.update(self._sidecar_env_overrides())
 
         kwargs: dict = {
             "stdin": subprocess.PIPE,
@@ -890,6 +933,17 @@ class SubprocessBackend(TTSBackend):
                     )
                     self._reap_unusable_process(proc)
                     raise RuntimeError(reason)
+                if reply.get("op") == "error" and self._is_fatal_engine_error(reply):
+                    # The sidecar's accelerator context is dead, so every later
+                    # kernel launch in that process fails too. It may be exiting
+                    # on its own, but retire it here — under the lock that guards
+                    # ``_proc`` — so no later request is dispatched to a doomed
+                    # process. The next request then spawns a clean sidecar with
+                    # a fresh CUDA context. Two signals, so every engine gets
+                    # this: the sidecar's own ``fatal`` flag (engines that know
+                    # their device state) and the message itself (any engine
+                    # that merely forwards CUDA's sentence).
+                    self._reap_unusable_process(proc)
             if reply.get("op") == "error":
                 stage = str(reply.get("stage") or "unknown")
                 message = str(reply.get("message") or "unknown sidecar error")

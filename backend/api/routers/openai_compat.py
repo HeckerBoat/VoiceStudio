@@ -584,9 +584,29 @@ def _typed_speech_http_error(e: Exception) -> Optional[HTTPException]:
 def _run_tts(backend, text: str, kw: dict):
     """Run TTS inference in the GPU thread pool."""
     from services.audio_dsp import apply_mastering, normalize_audio
+    from services.chunked_tts import (
+        DEFAULT_CROSSFADE_MS, concat_with_edge_trim, split_text_into_chunks,
+    )
     from services.watermark import mark_synthetic
-    wav = backend.generate(text, **kw)
     sr = backend.sample_rate
+    # Requirement 12: one engine call per sentence, then join into one clip.
+    # A sentence longer than the ceiling is split further internally.
+    chunks = split_text_into_chunks(text)
+    if len(chunks) > 1:
+        parts = []
+        for i, chunk in enumerate(chunks):
+            chunk_kw = dict(kw)
+            # An overall duration cannot be honoured per sentence.
+            chunk_kw.pop("duration", None)
+            if chunk_kw.get("seed") is not None:
+                chunk_kw["seed"] += i
+            parts.append(backend.generate(chunk, **chunk_kw))
+        # Strip each chunk's engine lead-in/tail before joining — raw, the
+        # padding stacks into multi-second mid-audio gaps.
+        wav = concat_with_edge_trim(parts, sr, crossfade_ms=DEFAULT_CROSSFADE_MS,
+                                    texts=chunks)
+    else:
+        wav = backend.generate(text, **kw)
     # Engines that already emit mastered, studio-grade audio (e.g. VoxCPM2's
     # native 48 kHz) opt out of apply_mastering via `applies_own_mastering`.
     # That chain's highpass + Compressor is tuned for VoiceStudio's 24 kHz clone
@@ -719,6 +739,17 @@ async def create_speech(req: SpeechRequest):
         else:
             # Not a profile — forward as an engine preset name.
             kw["voice"] = voice
+
+    # An engine that only clones (IndexTTS 2.5, M5-TTS, Confucius4,
+    # GPT-SoVITS) has no voice of its own to render this request with: refuse
+    # here, as the REST route does, instead of raising "pass ref_audio=" deep
+    # inside the engine after a model load.
+    if getattr(backend, "requires_ref_audio", False) and not kw.get("ref_audio"):
+        from services.tts_backend import missing_reference_message
+        raise OpenAIError(
+            400, missing_reference_message(type(backend)),
+            param="voice", code="voice_requires_reference",
+        )
 
     # Engine-agnostic text normalization (junk strip, numbers→words,
     # abbreviations) at this route's text→engine choke point — the same

@@ -38,13 +38,12 @@ def gguf(monkeypatch):
 # ── the per-spawn timeout is env-tunable and CPU-realistic ──────────────────
 
 
-def test_default_timeout_exceeds_the_pool_generate_budget(gguf, monkeypatch):
-    # The pool guard (OMNIVOICE_GENERATE_TIMEOUT_S, 300s floor) must be the
-    # deadline users actually hit — it classifies and explains. The inner
-    # subprocess timeout only reaps a wedged C++ process, so it must sit
-    # strictly above the pool floor or it fires first with a worse error.
+def test_default_timeout_matches_the_stuck_task_cap(gguf, monkeypatch):
+    # VoiceStudio applies no compute-time budget (owner decision, 2026-12-15):
+    # the pool guard runs to the 24 h wedge cap, and this inner subprocess
+    # timeout only reaps a wedged C++ process, so it must not sit below it.
     monkeypatch.delenv("OMNIVOICE_GGUF_GENERATE_TIMEOUT_S", raising=False)
-    assert gguf._generate_timeout_s() > 300.0
+    assert gguf._generate_timeout_s() == 86400.0
 
 
 def test_env_override_is_read_at_call_time(gguf, monkeypatch):
@@ -58,7 +57,7 @@ def test_bad_env_values_fall_back_to_the_default(gguf, monkeypatch, raw):
     # out); nan poisons the max() clamp. Both parse as float, so a plain
     # ValueError guard is not enough.
     monkeypatch.setenv("OMNIVOICE_GGUF_GENERATE_TIMEOUT_S", raw)
-    assert gguf._generate_timeout_s() == 600.0
+    assert gguf._generate_timeout_s() == 86400.0
 
 
 def test_tiny_values_are_floored_not_instant_kill(gguf, monkeypatch):

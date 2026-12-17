@@ -35,7 +35,7 @@ The development launcher resolves Electron's binary before starting Vite.
 Electron 42+ downloads it on the first launch, so that launch needs network
 access; subsequent launches reuse the installed binary.
 
-On launch the shell probes `http://127.0.0.1:3900`. If a backend is already
+On launch the shell probes `http://127.0.0.1:5023`. If a backend is already
 running (for example `bun run dev:api` from the repo root) it **attaches**;
 otherwise it checks the prepared `.venv` imports, **spawns** its Python interpreter directly, and
 supervises it (restart on crash, exit code 78 = port already in use). The
@@ -90,7 +90,7 @@ repair as packaged setup, without changing operating-system security settings.
 
 ## Same-origin API
 
-The renderer never fetches `127.0.0.1:3900` directly (no CORS games). It calls
+The renderer never fetches `127.0.0.1:5023` directly (no CORS games). It calls
 app-relative `/api/...`:
 
 - dev — the renderer dev server proxies `/api` to the backend;

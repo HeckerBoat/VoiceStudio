@@ -6,13 +6,13 @@ native insertion; the Python backend keeps ASR models warm and exposes the
 audio data plane to any other interface.
 
 ```text
-VS Code / custom GUI / remote mic ── PCM or WebM ───────> WS/HTTP :3900
+VS Code / custom GUI / remote mic ── PCM or WebM ───────> WS/HTTP :5023
                                                           │
                                                           └─ partial/final text
 
-Scripts / TUIs / hooks ── audio files ──────────────────> HTTP :3900
+Scripts / TUIs / hooks ── audio files ──────────────────> HTTP :5023
 
-Claude Code / Codex / Pi / agents ── MCP HTTP/stdio ───> MCP :3900
+Claude Code / Codex / Pi / agents ── MCP HTTP/stdio ───> MCP :5023
 ```
 
 > **Native dictation control is retired.** The Tauri desktop app bundled a
@@ -24,7 +24,7 @@ Claude Code / Codex / Pi / agents ── MCP HTTP/stdio ───> MCP :3900
 ## Discover capabilities
 
 ```bash
-curl http://127.0.0.1:3900/.well-known/voicestudio-speech
+curl http://127.0.0.1:5023/.well-known/voicestudio-speech
 ```
 
 The document returns `voicestudio.speech.v1` with relative URLs, so it also
@@ -39,7 +39,7 @@ python -m backend.speech_client transcribe recording.wav
 ```
 
 It targets `VOICESTUDIO_URL`, else the loopback backend on `OMNIVOICE_PORT`
-(default 3900), and sends `OMNIVOICE_API_KEY` as a bearer key when set. The
+(default 5023), and sends `OMNIVOICE_API_KEY` as a bearer key when set. The
 former `status`, `start`, `stop`, `toggle` and `transcribe --insert` commands
 exit with an explanation.
 
@@ -49,7 +49,7 @@ An editor extension or GUI can own the microphone and consume live text.
 Connect to:
 
 ```text
-ws://127.0.0.1:3900/v1/audio/transcriptions/stream
+ws://127.0.0.1:5023/v1/audio/transcriptions/stream
 ```
 
 Send binary WebM/Opus frames by default. For raw signed 16-bit mono PCM, use
@@ -75,9 +75,9 @@ their unchanged legacy frames and `EOF` control.
 
 | Transport | Endpoint | Use |
 |---|---|---|
-| OpenAI-compatible HTTP | `POST :3900/v1/audio/transcriptions` | Files, scripts, existing SDKs |
-| WebSocket | `:3900/v1/audio/transcriptions/stream` | Partial and final live text |
-| MCP Streamable HTTP | `POST :3900/mcp/` (bare `/mcp` on current backends) | Modern agent clients |
+| OpenAI-compatible HTTP | `POST :5023/v1/audio/transcriptions` | Files, scripts, existing SDKs |
+| WebSocket | `:5023/v1/audio/transcriptions/stream` | Partial and final live text |
+| MCP Streamable HTTP | `POST :5023/mcp/` (bare `/mcp` on current backends) | Modern agent clients |
 | MCP stdio | `python -m backend.mcp_shim` | Claude Code, Codex, and stdio-only clients |
 
 ## Integration map

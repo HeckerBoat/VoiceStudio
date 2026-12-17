@@ -6,10 +6,12 @@ Measured on a real NVIDIA Tesla T4 (16GB, Turing/sm_75), driver 550.163.01 (CUDA
 
 ## Cold-cache first call can time out at 300s
 
-The first `generate()` call lazily downloads the ~2.3GB `k2-fsa/OmniVoice` checkpoint, and that
-download happens *inside* the `OMNIVOICE_GENERATE_TIMEOUT_S` budget (default 300s). On a fresh
-install, the very first `POST /v1/audio/speech` can fail like this even though the GPU isn't
-actually short on memory:
+The first `generate()` call lazily downloads the ~2.3GB `k2-fsa/OmniVoice` checkpoint, and on
+older builds that download happened *inside* a 300s generation budget. Since the compute-time
+budget was removed (owner decision, 2026-12-15) a cold first call simply waits for the download
+under the model-load clock (`OMNIVOICE_MODEL_LOAD_TIMEOUT`, default 1200s) and is never charged
+against a compute budget. On an old build the very first `POST /v1/audio/speech` can fail like this
+even though the GPU isn't actually short on memory:
 
 ```
 ERROR [omnivoice.openai_compat] OpenAI TTS failed: OpenAI TTS generate exceeded 300s and was
@@ -24,16 +26,16 @@ request succeeds in ~1s (reproduced 5x: 1.574s / 1.034s / 1.065s / 0.995s / 0.91
 **Workaround (no code change needed, both already exist):**
 - For headless/API-only setups, pre-fetch the checkpoint before your first real TTS request:
   ```bash
-  curl -X POST http://localhost:3900/models/install \
+  curl -X POST http://localhost:5023/models/install \
     -H "Content-Type: application/json" \
     -d '{"repo_id": "k2-fsa/OmniVoice"}'
   ```
   (`repo_id` is required — `InstallModelRequest` in `backend/api/schemas.py` rejects a bare/empty
   body — and must match one of the entries in `KNOWN_MODELS`, e.g. the default engine's
   `k2-fsa/OmniVoice`.) Progress streams over the existing `/setup/download-stream` SSE feed.
-- Or raise the compute-time budget in **Settings → Performance & Device** for the first
-  request (`OMNIVOICE_GENERATE_TIMEOUT_S` does the same thing from the environment, and
-  takes precedence over the setting when both are present).
+- Or, on an older build that still applied the removed compute-time budget, raise it in
+  **Settings → Performance & Device** for the first request. Current builds have no such
+  setting: a cold call is bounded only by the model-load clock.
 
 ## OpenAI-compatible endpoint doesn't expose `num_step` / `guidance_scale`
 

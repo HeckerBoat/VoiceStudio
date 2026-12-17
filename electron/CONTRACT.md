@@ -2,7 +2,7 @@
 
 ## Same-origin API rule
 
-Renderer HTTP requests never call `http://127.0.0.1:3900` directly (CORS). They use
+Renderer HTTP requests never call `http://127.0.0.1:5023` directly (CORS). They use
 app-relative `/api/...` paths:
 
 - dev: the electron-vite renderer dev server (port 3902) proxies `/api` → backend.
@@ -22,7 +22,7 @@ Live dictation uses a WebSocket, which cannot pass through the app protocol HTTP
 
 ## Backend process (main)
 
-- Port: `OMNIVOICE_PORT` env or 3900. Base `http://127.0.0.1:<port>`.
+- Port: `OMNIVOICE_PORT` env or 5023. Base `http://127.0.0.1:<port>`.
 - Attach-or-spawn: probe `GET /system/info`; if it answers (JSON with
   `app_version`), attach (managed=false). Else spawn.
 - Spawn (dev, repo checkout): cwd = repo root (`../` from electron/), argv

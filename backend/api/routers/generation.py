@@ -331,7 +331,7 @@ def _conditioning_refusal(backend_cls, *, profile_id=None, has_ref_audio=False,
                           instruct=None, seed=None, design_recipe=None):
     """Why this request can't run on ``backend_cls``, else None.
 
-    Two conditioning mismatches would otherwise fail deep inside the engine
+    Three conditioning mismatches would otherwise fail deep inside the engine
     or, worse, render the wrong voice without a word:
 
     * designing on an engine that declares it can't
@@ -342,14 +342,19 @@ def _conditioning_refusal(backend_cls, *, profile_id=None, has_ref_audio=False,
       (``supports_cloning = False``): an uploaded clip, or a profile whose
       conditioning resolves to its saved sample. Such engines ignore
       ``ref_audio``, so re-rendering a saved voice there would silently use
-      a preset voice instead.
+      a preset voice instead;
+    * a plain request (no reference, no description) on an engine that
+      declares it can't speak without one (``requires_ref_audio = True``,
+      e.g. IndexTTS 2.5 or M5-TTS): the engine would raise its own
+      "pass ref_audio=" error after a model load.
 
-    Plain preset-voice TTS (no reference, no description) stays allowed, and
-    a model-dependent ``supports_cloning`` property is judged by the loaded
-    model later, not here. Refusing before any model load turns both into an
-    actionable 422.
+    Plain preset-voice TTS (no reference, no description) stays allowed on
+    engines that have presets of their own, and a model-dependent
+    ``supports_cloning`` property is judged by the loaded model later, not
+    here. Refusing before any model load turns all three into an actionable
+    422.
     """
-    from services.tts_backend import voice_design_support
+    from services.tts_backend import missing_reference_message, voice_design_support
 
     designing = bool(
         (instruct and str(instruct).strip())
@@ -376,7 +381,15 @@ def _conditioning_refusal(backend_cls, *, profile_id=None, has_ref_audio=False,
                 "OmniVoice)."
             )
         return None
-    if not designing or voice_design_support(backend_cls) is not False:
+    if not designing:
+        # A plain preset-voice request on an engine that has no voice of its
+        # own: the render would only fail inside the engine (after a model
+        # load) with a vendor-shaped "pass ref_audio=" error. The class of
+        # bug behind the per-chapter audiobook failures, so say it up front.
+        if getattr(backend_cls, "requires_ref_audio", False):
+            return missing_reference_message(backend_cls)
+        return None
+    if voice_design_support(backend_cls) is not False:
         return None
     return (
         f"{name} can't design a voice from a description: it needs a reference "
@@ -1047,10 +1060,9 @@ def _oom_friendly_reraise(e):
             "The engine hit its time limit before finishing, so generation was "
             "stopped. Nothing is broken and flushing memory won't help. The "
             "usual causes are a first-use model download still in progress "
-            "(retry once it finishes — it resumes), a very long input, or an "
-            "engine running on CPU. Shorter text, or raising "
-            "OMNIVOICE_GENERATE_TIMEOUT_S, will get it through."
-            + _tail
+            "(retry once it finishes — it resumes) or an engine stuck on this "
+            "input; VoiceStudio applies no compute-time budget, so a render is "
+            "only stopped once it passes the 24-hour stuck-task cap." + _tail
         ) from e
     # #1334: Windows refusing to back a large model mapping (WinError 1455) is
     # a paging-file limit, not a working-set shortage. It was matching the OOM
@@ -1175,13 +1187,13 @@ def _run_inference(
                 return _gen(span_text, None)[0]
             audio_out = _render_with_pauses(_gen_span, segments, sr)
         else:
-            # Wave 1.2: long text is split at sentence boundaries and the
-            # per-chunk audio crossfaded — removes the length ceiling. Short
-            # text takes the single-shot path below unchanged. [pause] inputs
-            # keep the dedicated stitcher above (spans are already short).
+            # Requirement 12: every sentence is rendered on its own and the
+            # per-sentence audio crossfaded — keeps long-form TTS quality.
+            # [pause] inputs keep the dedicated stitcher above (spans are
+            # already short).
             from services.chunked_tts import (
                 DEFAULT_CROSSFADE_MS, DEFAULT_MAX_CHUNK_CHARS,
-                concatenate_audio_chunks, split_text_into_chunks,
+                concat_with_edge_trim, split_text_into_chunks,
             )
             _max_chars = DEFAULT_MAX_CHUNK_CHARS if max_chunk_chars is None else max_chunk_chars
             _xfade_ms = DEFAULT_CROSSFADE_MS if crossfade_ms is None else crossfade_ms
@@ -1195,9 +1207,12 @@ def _run_inference(
                         torch.manual_seed(used_seed + i)
                     parts.append(_gen(chunk_text, None)[0])
                     _note_generate_progress()
-                audio_out = concatenate_audio_chunks(parts, sr, _xfade_ms,
-                                                     texts=text_chunks,
-                                                     sink=dropped_sink)
+                # concat_with_edge_trim strips each chunk's engine lead-in/tail
+                # before joining — raw, the padding stacks into multi-second
+                # gaps at every sentence boundary (mid-audio stalls).
+                audio_out = concat_with_edge_trim(parts, sr, crossfade_ms=_xfade_ms,
+                                                  texts=text_chunks,
+                                                  sink=dropped_sink)
             else:
                 audio_out = _gen(text, duration)[0]
 
@@ -1276,11 +1291,11 @@ def _run_backend_inference(
                 return trace_call("synthesis", backend.generate, span_text, duration=None, **span_kwargs)
             audio_out = _render_with_pauses(_gen_span, segments, sr)
         else:
-            # Wave 1.2: sentence-boundary chunking for long text (see
-            # _run_inference for the rationale; behavior is identical here).
+            # Requirement 12: one engine call per sentence (see _run_inference
+            # for the rationale; behavior is identical here).
             from services.chunked_tts import (
                 DEFAULT_CROSSFADE_MS, DEFAULT_MAX_CHUNK_CHARS,
-                concatenate_audio_chunks, split_text_into_chunks,
+                concat_with_edge_trim, split_text_into_chunks,
             )
             _max_chars = DEFAULT_MAX_CHUNK_CHARS if max_chunk_chars is None else max_chunk_chars
             _xfade_ms = DEFAULT_CROSSFADE_MS if crossfade_ms is None else crossfade_ms
@@ -1297,9 +1312,11 @@ def _run_backend_inference(
                         chunk_text, duration=None, **chunk_kwargs
                     ))
                     _note_generate_progress()
-                audio_out = concatenate_audio_chunks(parts, sr, _xfade_ms,
-                                                     texts=text_chunks,
-                                                     sink=dropped_sink)
+                # Trim each chunk's engine edge silence before joining, so the
+                # per-render lead-in/tail doesn't stack into mid-audio gaps.
+                audio_out = concat_with_edge_trim(parts, sr, crossfade_ms=_xfade_ms,
+                                                  texts=text_chunks,
+                                                  sink=dropped_sink)
             else:
                 if forwards_seed and used_seed is not None:
                     gen_kwargs["seed"] = used_seed
@@ -1697,8 +1714,10 @@ async def generate_speech(
     effect_preset: str = Form("broadcast"),
     wav_bits: Literal["16", "24", "32"] = Form("16"),
     engine: Optional[str] = Form(None),
-    # Wave 1.2 — unlimited-length generation: long text is split at sentence
-    # boundaries and crossfaded. 0 disables chunking (whole text to engine).
+    # Requirement 12 — the TTS strategy is one engine call per sentence, then
+    # the per-sentence audio is joined into one file. ``max_chunk_chars`` caps a
+    # single sentence; a longer sentence is split further internally. 0 sends
+    # the whole text to the engine in one call.
     max_chunk_chars: int = Form(800, ge=0),
     crossfade_ms: int = Form(50, ge=0, le=1000),
     # Expressive-TTS Spec 01: apply the user pronunciation dictionary + inline
@@ -2163,11 +2182,14 @@ async def generate_speech(
         def _assemble_stream_chunks(parts, sr):
             """Concat + whole-take effect chain — the same tail the
             non-streaming multi-chunk loop runs, as one pool job."""
-            from services.chunked_tts import concatenate_audio_chunks
+            from services.chunked_tts import concat_with_edge_trim
             try:
-                audio_out = concatenate_audio_chunks(parts, sr, crossfade_ms,
-                                                     texts=_text_chunks,
-                                                     sink=_dropped_sink)
+                # Match the non-streaming path: trim each chunk's engine edge
+                # silence before joining so streamed + saved takes are gap-free
+                # and identical to a non-streamed render.
+                audio_out = concat_with_edge_trim(parts, sr, crossfade_ms=crossfade_ms,
+                                                  texts=_text_chunks,
+                                                  sink=_dropped_sink)
                 skip = (getattr(_backend, "applies_own_mastering", False)
                         if _backend is not None else False)
                 return _apply_effect_chain(audio_out, sr, effect_preset, skip_mastering=skip)

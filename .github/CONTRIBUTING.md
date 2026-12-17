@@ -76,7 +76,7 @@ bun run dev:web     # maintained Electron renderer in a browser + backend
 
 | Service | URL | What it does |
 |---------|-----|---|
-| **Backend** | `localhost:3900` | FastAPI server — TTS, ASR, diarization, dubbing pipeline |
+| **Backend** | `localhost:5023` | FastAPI server — TTS, ASR, diarization, dubbing pipeline |
 | **Frontend** | `localhost:3901` | Electron renderer served by Vite in a browser |
 
 Product builds read the app name, application ID, and the backend/web/Electron

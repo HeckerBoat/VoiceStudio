@@ -33,9 +33,9 @@ steps below for you. It installs into its own folder under VoiceStudio's data di
 publishes no install. The ~9 GB checkpoint still downloads on first synthesis.
 
 The first synthesis downloads the weights, which takes a while on a slow
-connection. The generation stays alive while the download makes progress;
-if a stalled download runs out of time, raise the compute-time budget in
-**Settings → Performance & Device** and try again.
+connection. The generation stays alive while the download makes progress and
+is not charged against any compute-time budget, so a slow line only makes it
+wait; retry once the download finishes.
 
 The installer and lazy bootstrap pass the constraints file as an encoded local
 file URL. This preserves spaces (including macOS `Application Support`) and

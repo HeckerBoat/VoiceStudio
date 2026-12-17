@@ -27,6 +27,35 @@ def test_short_text_is_single_chunk():
     assert split_text_into_chunks("Hello world.", 800) == ["Hello world."]
 
 
+def test_each_sentence_becomes_its_own_chunk():
+    # Requirement 12: every sentence goes to the engine on its own, even when
+    # the whole text is well under the ceiling. Before the per-sentence
+    # strategy this returned one chunk.
+    text = "First sentence here. Second sentence there! Third one?"
+    assert split_text_into_chunks(text, 800) == [
+        "First sentence here.",
+        "Second sentence there!",
+        "Third one?",
+    ]
+
+
+def test_cjk_sentences_split_without_whitespace():
+    text = "\u7b2c\u4e00\u53e5\u8bdd\u3002\u7b2c\u4e8c\u53e5\u8bdd\uff01\u7b2c\u4e09\u53e5\u8bdd\uff1f"
+    assert split_text_into_chunks(text, 800) == [
+        "\u7b2c\u4e00\u53e5\u8bdd\u3002",
+        "\u7b2c\u4e8c\u53e5\u8bdd\uff01",
+        "\u7b2c\u4e09\u53e5\u8bdd\uff1f",
+    ]
+
+
+def test_closing_quote_stays_with_its_sentence():
+    text = 'He said "hello." Then he left.'
+    assert split_text_into_chunks(text, 800) == [
+        'He said "hello."',
+        "Then he left.",
+    ]
+
+
 def test_long_text_splits_at_sentence_boundaries():
     text = "First sentence here. " * 60  # ~1260 chars
     chunks = split_text_into_chunks(text.strip(), 800)
@@ -245,6 +274,22 @@ def test_short_text_stays_single_shot(client, monkeypatch):
 
     assert res.status_code == 200, res.text
     assert len(fake.calls) == 1
+
+
+def test_short_multi_sentence_text_fans_out_through_engine(client, monkeypatch):
+    # Requirement 12 at the endpoint: several short sentences (well under the
+    # 800-char ceiling) still reach the engine one sentence at a time and are
+    # joined into one output file afterwards.
+    fake = _make_fake_engine("fake-per-sentence-engine")
+    monkeypatch.setitem(_tts_mod()._REGISTRY, "fake-per-sentence-engine", fake)
+
+    sentences = ["One short line.", "Another short line.", "And a third."]
+    res = client.post("/generate", data={
+        "text": " ".join(sentences), "engine": "fake-per-sentence-engine",
+    })
+
+    assert res.status_code == 200, res.text
+    assert [t for t, _ in fake.calls] == sentences
 
 
 def test_chunking_disabled_with_zero(client, monkeypatch):

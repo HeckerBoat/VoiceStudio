@@ -87,7 +87,7 @@ function renderIdle(overrides) {
 
 describe('IdleSkeleton — pipeline-stage vs idle dropzone', () => {
   it('never sends cookie credentials over remote plaintext HTTP', () => {
-    expect(_cookieTransportAllowed('http://127.0.0.1:3900')).toBe(true);
+    expect(_cookieTransportAllowed('http://127.0.0.1:5023')).toBe(true);
     expect(_cookieTransportAllowed('https://studio.example.test')).toBe(true);
     expect(_cookieTransportAllowed('http://studio.example.test')).toBe(false);
   });

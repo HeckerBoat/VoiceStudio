@@ -127,3 +127,62 @@ def test_foreign_path_cwd_literal_does_not_hide_fallback(sidecar, monkeypatch, t
         return object()
     install_fake(monkeypatch, tmp_path, constructor)
     sidecar._load_model(io.BytesIO())
+
+
+# ── spurious PreTrainedModel/GenerationMixin banner ───────────────────────
+#
+# IndexTTS 2.5 vendors an old transformers ``modeling_utils`` whose
+# ``can_generate`` still prints the "this model will lose the ability to call
+# generate" banner. It is a false positive — the vendored PreTrainedModel DOES
+# inherit GenerationMixin — but it floods the operator log on every model load
+# of a healthy install, so the sidecar drops exactly that record.
+
+
+def test_generation_banner_is_dropped_and_real_warnings_survive(sidecar, caplog):
+    import logging
+
+    sidecar._silence_generation_banner()
+    vendor = logging.getLogger("indextts.gpt.transformers_modeling_utils")
+    with caplog.at_level(logging.WARNING, logger=vendor.name):
+        vendor.warning(
+            "GPT2InferenceModel has generative capabilities, as "
+            "`prepare_inputs_for_generation` is explicitly overwritten. "
+            "However, it doesn't directly inherit from `GenerationMixin`. "
+            "From v4.50 onwards, ..."
+        )
+        vendor.warning("some unrelated, genuine transformers warning")
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert not any("doesn't directly inherit" in text for text in messages), messages
+    assert "some unrelated, genuine transformers warning" in messages
+
+
+def test_banner_filter_is_installed_before_the_model_is_constructed(sidecar, monkeypatch, tmp_path):
+    """The banner fires INSIDE IndexTTS2(...) via PreTrainedModel.__init__, so
+    the filter has to be attached before the constructor runs — installing it
+    after the import (or never) leaves every cold load noisy."""
+    import logging
+
+    write_config(tmp_path, gpt_checkpoint="gpt.pth")
+    vendor = logging.getLogger("indextts.gpt.transformers_modeling_utils")
+    vendor.filters.clear()
+    installed_at_construction = []
+
+    def constructor(**kwargs):
+        installed_at_construction.append(
+            any(isinstance(f, sidecar._DropGenerationBanner) for f in vendor.filters)
+        )
+        return object()
+
+    install_fake(monkeypatch, tmp_path, constructor)
+    sidecar._load_model(io.BytesIO())
+    assert installed_at_construction == [True]
+
+
+def test_banner_filter_is_idempotent(sidecar):
+    sidecar._silence_generation_banner()
+    sidecar._silence_generation_banner()
+    import logging
+
+    vendor = logging.getLogger("indextts.gpt.transformers_modeling_utils")
+    assert sum(isinstance(f, sidecar._DropGenerationBanner) for f in vendor.filters) == 1

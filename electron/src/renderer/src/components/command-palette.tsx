@@ -33,7 +33,6 @@ import {
   UsersRoundIcon,
   WandSparklesIcon,
   WrenchIcon,
-  XIcon,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -235,24 +234,13 @@ export function CommandPalette() {
             run: () => generation.generate(),
           },
         ]
-      : generation.isGenerating
-        ? [
-            {
-              id: 'cancel',
-              label: t('clone.cancel_generation'),
-              group: actionGroup,
-              icon: XIcon,
-              run: () => generation.cancel(),
-            },
-          ]
-        : []),
+      : []),
     ...(profiles.data ?? []).map((profile) => ({
       id: 'voice-' + profile.id,
       label: profile.name,
       group: personaGroup,
       icon: profile.kind === 'design' ? WandSparklesIcon : UsersRoundIcon,
       run: async () => {
-        if (generation.isGenerating) return;
         if (profile.kind === 'design') {
           const current = readDraft();
           const restored = restoreDesignProfile(profile, current.seed);

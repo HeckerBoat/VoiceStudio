@@ -284,8 +284,7 @@ _BACKEND_GRACE_S = 30.0
 
 # Torch-free mirrors of the desktop backstop and model_manager's guard.
 # tests/test_generate_abort_budget.py keeps these in sync with their sources.
-_GENERATE_SIDECAR_FLOOR_S = 900.0
-_GENERATE_SIDECAR_GRACE_S = 5.0
+_GENERATE_WEDGE_CAP_S = 86400.0
 _GENERATE_PROGRESS_BUDGETS = 3.0
 
 
@@ -314,43 +313,26 @@ def _backend_budget_s(kind: str, text: str = "") -> float | None:
         # so time spent queued in the pool already counts against it.
         return _env_seconds("OMNIVOICE_ASR_TRANSCRIBE_TIMEOUT_S", 300.0)
     if kind == "generate":
-        base = max(
-            _env_seconds("OMNIVOICE_GENERATE_TIMEOUT_S", 300.0),
-            _env_seconds("OMNIVOICE_CPU_GENERATE_TIMEOUT_S", 600.0),
-        )
-        # Shared with the backend's rule (core.generate_budget): covers the
-        # legacy length bonus AND the automatic CPU ceiling (the backend budgets
-        # the NORMALIZED text, whose length this tool cannot see) — the tool
-        # must never give up before the backend does (#2609).
-        from core.generate_budget import client_execution_budget_s
-
-        execution = client_execution_budget_s(
-            max(base, _GENERATE_SIDECAR_FLOOR_S), len(text or ""),
-            cpu_auto_possible=not os.environ.get("OMNIVOICE_CPU_GENERATE_TIMEOUT_S", "").strip(),
-        ) + _GENERATE_SIDECAR_GRACE_S
+        # The backend no longer applies a compute-time budget (owner decision,
+        # 2026-12-15): the only bound on one job is the 24 h wedge cap. The tool
+        # therefore waits for that cap plus the separate cold-load and queue
+        # clocks — it must never give up on a render the backend still runs.
+        base = _env_seconds("OMNIVOICE_JOB_WEDGE_CAP_S", _GENERATE_WEDGE_CAP_S)
         # Classic /generate sends no response until the whole render finishes.
         # Cold loading and queueing have separate clocks; fresh chunk-progress
         # heartbeats can then extend execution by up to three more budgets.
-        # Waiting only for queue + execution cuts off healthy CPU renders.
         model_load = max(30.0, _env_seconds("OMNIVOICE_MODEL_LOAD_TIMEOUT", 1200.0))
         extension_cap = _env_seconds(
             "OMNIVOICE_PROGRESS_EXTENSION_CAP_S",
             _env_seconds("OMNIVOICE_MODEL_LOAD_TIMEOUT_S", 1800.0),
         )
-        extension = max(extension_cap, _GENERATE_PROGRESS_BUDGETS * execution)
+        extension = max(extension_cap, _GENERATE_PROGRESS_BUDGETS * base)
         queue = _env_seconds("OMNIVOICE_GPU_QUEUE_TIMEOUT_S", 1800.0)
         # A clone without a cached reference transcript first runs a separate
-        # guarded ASR job. That job uses generate_timeout_s("") without an
-        # engine: no length bonus or sidecar grace, but its own queue and
-        # progress extension. MCP cannot see whether the profile needs it.
+        # guarded ASR job. That job has its own queue and progress extension.
+        # MCP cannot see whether the profile needs it.
         reference = queue + base + max(extension_cap, _GENERATE_PROGRESS_BUDGETS * base)
-        return (
-            model_load
-            + reference
-            + queue
-            + execution
-            + extension
-        )
+        return model_load + reference + queue + base + extension
     return None
 
 
@@ -480,7 +462,7 @@ def create_mcp_server(app=None):
 
     def _api_base() -> str:
         # Follows the backend's real bind host/port (OMNIVOICE_PORT), not a
-        # hard-coded 3900 — Electron moves the port via OMNIVOICE_PORT only.
+        # hard-coded 5023 — Electron moves the port via OMNIVOICE_PORT only.
         # Also the public base of the `audio_url` returned in files mode.
         from services.network_share import backend_self_url
         return backend_self_url()

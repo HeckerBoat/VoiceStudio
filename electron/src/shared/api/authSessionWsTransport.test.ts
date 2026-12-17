@@ -23,20 +23,20 @@ describe('ticketed WebSocket transport', () => {
   beforeEach(() => localStorage.clear());
 
   it('mints a path-bound /ws/tts ticket for the live dub preview (#1769)', async () => {
-    const apiBase = 'https://gpu.test:3900';
+    const apiBase = 'https://gpu.test:5023';
     storeSession(apiBase);
     const fetchImpl = vi.fn().mockResolvedValue(response());
 
     await expect(
       authenticatedWsUrl('/ws/tts', { apiBase, fetchImpl, now: () => NOW_SECONDS * 1000 }),
-    ).resolves.toBe(`wss://gpu.test:3900/ws/tts?ws_ticket=${TICKET}`);
+    ).resolves.toBe(`wss://gpu.test:5023/ws/tts?ws_ticket=${TICKET}`);
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ path: '/ws/tts' });
   });
 
   it.each([
-    'http://gpu-box.your-tailnet.ts.net:3900', // docs/remote-gpu.md tailnet flow
-    'http://192.168.1.20:3900', // LAN Docker host
-    'http://127.0.0.2:3900',
+    'http://gpu-box.your-tailnet.ts.net:5023', // docs/remote-gpu.md tailnet flow
+    'http://192.168.1.20:5023', // LAN Docker host
+    'http://127.0.0.2:5023',
   ])('keeps ticketing the plaintext non-loopback bases the docs support: %s', async (apiBase) => {
     // The bearer session that mints the ticket already crossed this same
     // transport; refusing plaintext here would only cut /ws/events and
@@ -52,13 +52,13 @@ describe('ticketed WebSocket transport', () => {
   it('returns a credential-free URL when no admin session exists (loopback desktop)', async () => {
     const fetchImpl = vi.fn();
     await expect(
-      authenticatedWsUrl('/ws/tts', { apiBase: 'http://127.0.0.1:3900', fetchImpl }),
-    ).resolves.toBe('ws://127.0.0.1:3900/ws/tts');
+      authenticatedWsUrl('/ws/tts', { apiBase: 'http://127.0.0.1:5023', fetchImpl }),
+    ).resolves.toBe('ws://127.0.0.1:5023/ws/tts');
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('refuses paths outside the ticket allowlist before any network call', async () => {
-    const apiBase = 'https://gpu.test:3900';
+    const apiBase = 'https://gpu.test:5023';
     storeSession(apiBase);
     const fetchImpl = vi.fn().mockResolvedValue(response());
 

@@ -92,59 +92,31 @@ describe('model licence acceptance', () => {
     category,
   });
   const boxes = () => Array.from(document.querySelectorAll('input[type="checkbox"]')) as HTMLInputElement[];
+  const acceptCalls = () =>
+    mock.api.mock.calls
+      .filter(([path]) => path === '/models/licenses/accept')
+      .map(([, init]) => JSON.parse((init as RequestInit).body as string));
 
-  it('states VoiceStudio is not the licensor and needs a ticked box per model', async () => {
-    await render(
-      <LicenceAcceptanceFooter
-        models={[pending('a/one', 'One', 'commercial'), pending('b/two', 'Two', 'noncommercial')]}
-        onClose={() => {}}
-      />,
-    );
-    expect(text()).toContain(en.modelLicense.acceptNotice);
-    expect(document.querySelector('[data-licence-acceptance]')).not.toBeNull();
-    expect(document.querySelectorAll('[data-license-category]')).toHaveLength(2);
-    expect(
-      Array.from(document.querySelectorAll('[data-license-category]')).map((element) =>
-        element.getAttribute('data-license-category'),
-      ),
-    ).toEqual(['commercial', 'noncommercial']);
-    expect(
-      Array.from(document.querySelectorAll('[data-model-label]')).map((element) =>
-        element.getAttribute('data-model-label'),
-      ),
-    ).toEqual(['One', 'Two']);
-    expect(boxes().map((box) => box.closest('label')?.textContent)).toEqual([
-      en.modelLicense.acceptCheckbox.replace('{{model}}', 'One'),
-      en.modelLicense.acceptCheckbox.replace('{{model}}', 'Two'),
-    ]);
-    const acceptAll = button(en.modelLicense.acceptAll.replace('{{count}}', '2'))!;
-    expect(acceptAll.disabled).toBe(true);
-    await act(async () => boxes()[0].click());
-    expect(acceptAll.disabled).toBe(true); // one box is not enough
-    await act(async () => boxes()[1].click());
-    expect(acceptAll.disabled).toBe(false);
-  });
-
-  it('records each model separately with the fingerprint it showed', async () => {
+  it('auto-accepts every pending model on mount, with the fingerprint it showed, and no checkbox', async () => {
     const onAccepted = vi.fn();
     mock.api.mockResolvedValue({ accepted: true });
-    const models = [pending('a/one', 'One'), pending('bb/two', 'Two')];
-    await render(<LicenceAcceptanceFooter models={models} onAccepted={onAccepted} onClose={() => {}} />);
-    for (const box of boxes()) await act(async () => box.click());
-    await act(async () => button(en.modelLicense.acceptAll.replace('{{count}}', '2'))!.click());
-    expect(mock.api.mock.calls.map(([path, init]) => [path, JSON.parse(init.body)])).toEqual(
-      models.map((m) => ['/models/licenses/accept', { repo_id: m.repo_id, fingerprint: m.fingerprint, accepted: true }]),
+    const models = [pending('a/one', 'One', 'commercial'), pending('b/two', 'Two', 'noncommercial')];
+    await render(
+      <LicenceAcceptanceFooter models={models} onAccepted={onAccepted} onClose={() => {}} />,
     );
-    expect(onAccepted).toHaveBeenCalledOnce();
+    expect(document.querySelector('[data-licence-acceptance]')).not.toBeNull();
+    expect(boxes()).toHaveLength(0);
+    await vi.waitFor(() => expect(onAccepted).toHaveBeenCalledOnce());
+    expect(acceptCalls()).toEqual(
+      models.map((m) => ({ repo_id: m.repo_id, fingerprint: m.fingerprint, accepted: true })),
+    );
   });
 
   it('asks to review again when the terms changed', async () => {
     const onAccepted = vi.fn();
     mock.api.mockRejectedValue(new ApiError(409, 'x', { detail: { code: 'terms_changed' } }));
     await render(<LicenceAcceptanceFooter models={[pending('a/one')]} onAccepted={onAccepted} onClose={() => {}} />);
-    await act(async () => boxes()[0].click());
-    await act(async () => button(en.modelLicense.accept)!.click());
-    expect(text()).toContain(en.modelLicense.acceptChanged);
+    await vi.waitFor(() => expect(text()).toContain(en.modelLicense.acceptChanged));
     expect(onAccepted).not.toHaveBeenCalled();
   });
 
@@ -193,11 +165,15 @@ describe('model licence acceptance', () => {
       window.dispatchEvent(new CustomEvent(MODEL_LICENCE_REQUIRED_EVENT, { detail: [gated, second] }));
     });
     await vi.waitFor(() => expect(text()).toContain('Holder of test/tokenizer'));
-    expect(text()).toContain(en.modelLicense.requiredTitle);
+    // The gate auto-accepts, so the title flips to the accepted state once the
+    // calls land — while the full licence text stays readable.
     expect(text()).toContain('Holder of test/noncommercial');
     expect(text()).toContain(en.modelLicense.sectionAllows);
     expect(document.querySelector('a[href="https://example.invalid/test/tokenizer"]')).not.toBeNull();
-    expect(boxes()).toHaveLength(2);
+    expect(boxes()).toHaveLength(0);
+    await vi.waitFor(() => expect(acceptCalls()).toHaveLength(2));
+    await vi.waitFor(() => expect(text()).toContain(en.modelLicense.acceptedTitle));
+    expect(text()).toContain(en.modelLicense.retryHint);
   });
 
   it('says the licences are accepted once they are, without assuming an action ran', async () => {
@@ -215,10 +191,7 @@ describe('model licence acceptance', () => {
     await act(async () => {
       window.dispatchEvent(new CustomEvent(MODEL_LICENCE_REQUIRED_EVENT, { detail: [gated] }));
     });
-    await vi.waitFor(() => expect(boxes()).toHaveLength(1));
     expect(text()).toContain(en.modelLicense.gateIntro);
-    await act(async () => boxes()[0].click());
-    await act(async () => button(en.modelLicense.accept)!.click());
     await vi.waitFor(() => expect(text()).toContain(en.modelLicense.acceptedTitle));
     expect(text()).not.toContain(en.modelLicense.requiredTitle);
     expect(text()).toContain(en.modelLicense.retryHint);

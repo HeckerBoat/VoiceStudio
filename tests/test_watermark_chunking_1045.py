@@ -119,6 +119,28 @@ def test_iter_chunks_covers_everything_exactly_once():
     assert torch.equal(rejoined, audio)
 
 
+def test_embed_reports_gpu_pool_progress_for_every_chunk(fake_audioseal, monkeypatch):
+    """A long chapter's watermark pass must prove liveness to the pool guard.
+
+    The whole audiobook chapter is ONE guarded GPU-pool job. Synthesis chunks
+    report progress; the chunked, CPU-bound watermark pass that follows them
+    used to report nothing, so the guard saw a silent job, hit
+    GENERATE_PROGRESS_GRACE_S and abandoned audio whose synthesis had already
+    finished. Fail-before: the pre-fix loop emitted zero beats.
+    """
+    from services import model_manager
+
+    beats: list[int] = []
+    monkeypatch.setattr(
+        model_manager, "report_generate_progress", lambda: beats.append(1)
+    )
+
+    wave = torch.randn(1, SR * 95)  # → 30 + 30 + 30 + 5
+    embed_watermark(wave, SR, force=True)
+
+    assert len(beats) == 4
+
+
 def test_iter_chunks_empty_audio_yields_nothing():
     assert list(_iter_chunks(torch.zeros(1, 1, 0), SR)) == []
 

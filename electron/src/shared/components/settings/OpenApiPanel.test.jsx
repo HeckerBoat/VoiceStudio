@@ -10,7 +10,7 @@ vi.mock('@scalar/api-reference-react', async () => {
 });
 
 // Control the spec fetch + backend base without a live backend.
-const backendBase = vi.hoisted(() => ({ url: 'http://127.0.0.1:3900' }));
+const backendBase = vi.hoisted(() => ({ url: 'http://127.0.0.1:5023' }));
 vi.mock('../../api/client', () => ({
   get API() {
     return backendBase.url;
@@ -39,7 +39,7 @@ const MINIMAL_SPEC = {
 describe('OpenApiPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    backendBase.url = 'http://127.0.0.1:3900';
+    backendBase.url = 'http://127.0.0.1:5023';
     sessionStorage.clear();
     // The same-origin fallback goes through the global fetch. Default it to
     // "nothing there" so the direct-path tests below stay about apiFetch.
@@ -67,18 +67,18 @@ describe('OpenApiPanel', () => {
       expect.objectContaining({ cache: 'no-store' }),
     );
     // The copy / open-raw affordances still name the real backend base.
-    expect(screen.getByText('http://127.0.0.1:3900/openapi.json')).toBeInTheDocument();
+    expect(screen.getByText('http://127.0.0.1:5023/openapi.json')).toBeInTheDocument();
   });
 
   it('accepts the default localhost development backend', async () => {
-    backendBase.url = 'http://localhost:3900';
+    backendBase.url = 'http://localhost:5023';
     apiFetch.mockRejectedValue(new TypeError('Failed to fetch'));
     fetch.mockResolvedValue({ ok: true, json: async () => MINIMAL_SPEC });
     render(<OpenApiPanel />);
     expect(await screen.findByTestId('scalar-mock')).toBeInTheDocument();
   });
 
-  it.each(['https://my-backend.example', 'http://localhost:3901', 'https://localhost:3900'])(
+  it.each(['https://my-backend.example', 'http://localhost:3901', 'https://localhost:5023'])(
     'never substitutes the page server for %s',
     async (url) => {
       backendBase.url = url;
@@ -125,7 +125,7 @@ describe('OpenApiPanel', () => {
     expect(screen.getByTestId('openapi-reference')).toBeInTheDocument();
 
     // Copy / open-raw affordances point at the resolved backend base.
-    expect(screen.getByText('http://127.0.0.1:3900/openapi.json')).toBeInTheDocument();
+    expect(screen.getByText('http://127.0.0.1:5023/openapi.json')).toBeInTheDocument();
     expect(screen.getByTestId('openapi-copy-url')).toBeInTheDocument();
     expect(screen.getByTestId('openapi-open-raw')).toBeInTheDocument();
   });
@@ -165,7 +165,7 @@ describe('OpenApiPanel', () => {
     fireEvent.click(screen.getByTestId('openapi-copy-url'));
 
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(copyText).toHaveBeenCalledWith('http://127.0.0.1:3900/openapi.json');
+    expect(copyText).toHaveBeenCalledWith('http://127.0.0.1:5023/openapi.json');
     expect(toast.error).not.toHaveBeenCalled();
   });
 

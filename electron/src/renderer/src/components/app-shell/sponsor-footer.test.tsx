@@ -22,35 +22,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('places Discord before X and donate before the collapse control', async () => {
+it('places website before donate and donate before the collapse control', () => {
   render(<SponsorFooter />);
   const buttons = screen.getByRole('contentinfo').querySelectorAll('button');
-  expect(buttons).toHaveLength(5);
-  expect(buttons[2]).toHaveAccessibleName('contact.follow_cta');
-  expect(buttons[3]).toHaveAccessibleName('donate.title');
-  expect(buttons[4]).toHaveAccessibleName('homeUi.collapseFooter');
+  expect(buttons).toHaveLength(4);
+  expect(buttons[2]).toHaveAccessibleName('donate.title');
+  expect(buttons[3]).toHaveAccessibleName('homeUi.collapseFooter');
   expect(screen.queryByRole('link', { name: 'support.star_github' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'contact.website' })).toHaveAttribute(
     'href',
     'https://voicestudio.sh',
   );
   expect(screen.queryByRole('img')).toBeNull();
-  const discord = screen.getByRole('link', { name: 'support.join_discord' });
-  expect(discord).toHaveAttribute('href', 'https://discord.gg/bzQavDfVV9');
-  expect(discord.nextElementSibling).toBe(buttons[2]);
-  fireEvent.click(discord);
-  await waitFor(() => expect(mock.open).toHaveBeenCalledWith('https://discord.gg/bzQavDfVV9'));
-});
-
-it.each(['idebpalash', 'voicestudiosh'])('opens @%s in the external browser', async (handle) => {
-  render(<SponsorFooter />);
-  fireEvent.click(screen.getByRole('button', { name: 'contact.follow_cta' }));
-  expect(await screen.findByText('Palash')).toBeVisible();
-  expect(screen.getByText('VoiceStudio')).toBeVisible();
-  const link = screen.getByRole('link', { name: `contact.follow_cta · @${handle}` });
-  expect(link).toHaveAttribute('href', `https://x.com/${handle}`);
-  fireEvent.click(link);
-  await waitFor(() => expect(mock.open).toHaveBeenCalledWith(`https://x.com/${handle}`));
+  expect(screen.queryByRole('link', { name: 'support.join_discord' })).toBeNull();
 });
 
 it('opens compact support links from the heart and links to the full page', async () => {
@@ -74,10 +58,6 @@ it('opens compact support links from the heart and links to the full page', asyn
   expect(screen.getByRole('link', { name: 'support.star_github' })).toHaveAttribute(
     'href',
     'https://github.com/debpalash/VoiceStudio',
-  );
-  expect(screen.getByRole('link', { name: 'support.join_discord' })).toHaveAttribute(
-    'href',
-    'https://discord.gg/bzQavDfVV9',
   );
   expect(document.querySelector('.sponsor-support-popup a[href*="discord"]')).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: 'Ko-fi' }));

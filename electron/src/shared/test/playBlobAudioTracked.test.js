@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // onDone with the right reason ('ended' | 'stopped' | 'error') so callers
 // (story chains, gallery cards) can advance or reset their state.
 vi.mock('../utils/apiBase', () => ({
-  API_BASE: 'http://127.0.0.1:3900',
+  API_BASE: 'http://127.0.0.1:5023',
   isTauriContext: () => false,
 }));
 

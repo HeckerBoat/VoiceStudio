@@ -23,10 +23,10 @@ its TTS/STT at VoiceStudio.
 
 ## The endpoints
 
-VoiceStudio's service root is `http://localhost:3900` (or your
+VoiceStudio's service root is `http://localhost:5023` (or your
 [remote backend URL](remote-gpu.md)). OpenAI-compatible clients use
-`http://localhost:3900/v1` as their base URL, while discovery stays at the
-service root: `http://localhost:3900/.well-known/voicestudio-speech`.
+`http://localhost:5023/v1` as their base URL, while discovery stays at the
+service root: `http://localhost:5023/.well-known/voicestudio-speech`.
 
 | OpenAI route | VoiceStudio support |
 |---|---|
@@ -72,7 +72,7 @@ from pipecat.services.openai.tts import OpenAITTSService
 from pipecat.services.openai.stt import OpenAISTTService
 
 tts = OpenAITTSService(
-    base_url="http://localhost:3900/v1",
+    base_url="http://localhost:5023/v1",
     api_key="not-needed-locally",        # any string; VoiceStudio ignores it unless OMNIVOICE_API_KEY is set
     voice="<your-voice-profile-id>",     # or its name; see GET /v1/audio/voices, or "default"
     model="omnivoice",                   # or any installed engine id
@@ -80,7 +80,7 @@ tts = OpenAITTSService(
 )
 
 stt = OpenAISTTService(
-    base_url="http://localhost:3900/v1",
+    base_url="http://localhost:5023/v1",
     api_key="not-needed-locally",
 )
 ```
@@ -98,8 +98,8 @@ LiveKit media server alongside, but its OpenAI plugin takes the same
 ```python
 from livekit.plugins import openai
 
-tts = openai.TTS(base_url="http://localhost:3900/v1", api_key="x", voice="<profile-id>")
-stt = openai.STT(base_url="http://localhost:3900/v1", api_key="x")
+tts = openai.TTS(base_url="http://localhost:5023/v1", api_key="x", voice="<profile-id>")
+stt = openai.STT(base_url="http://localhost:5023/v1", api_key="x")
 ```
 
 Choose LiveKit over pipecat only when you need its WebRTC/SIP scale; for a
@@ -126,7 +126,7 @@ from openai import AsyncOpenAI
 set_tracing_disabled(True)  # the SDK uploads traces to OpenAI by default
 
 voicestudio = AsyncOpenAI(
-    base_url="http://localhost:3900/v1",
+    base_url="http://localhost:5023/v1",
     api_key=os.environ.get("OMNIVOICE_API_KEY", "not-needed-locally"),
 )
 # The agent's language model: a local OpenAI-compatible server you choose.

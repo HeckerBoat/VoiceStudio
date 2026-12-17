@@ -65,7 +65,7 @@ def test_cleanup_error_after_commit_does_not_stop_other_assets(profile, monkeypa
     assert "profile record was deleted" in detail
     assert "cleanup is incomplete" in detail and "ref.wav" in detail
     assert str(root) not in detail
-    assert str(root / "ref.wav") in caplog.text
+    assert profiles.scrub_text(str(root / "ref.wav")) in caplog.text
     assert (root / "ref.wav").exists()
     assert all(not (root / name).exists() for name in names[1:])
     with db.db_conn() as conn:
@@ -114,7 +114,7 @@ def test_busy_nested_portrait_reports_confined_relative_location(profile, monkey
     assert "profile record was deleted" in detail and "cleanup is incomplete" in detail
     assert str(nested.relative_to(root)) in detail
     assert str(root) not in detail
-    assert str(nested) in caplog.text
+    assert profiles.scrub_text(str(nested)) in caplog.text
     assert nested.read_bytes() == names[-1].encode()
     assert all(not (root / name).exists() for name in names[:-1])
     with db.db_conn() as conn:

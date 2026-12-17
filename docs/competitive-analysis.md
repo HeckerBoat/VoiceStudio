@@ -243,7 +243,7 @@ Each action now links to an implementation spec mapped onto our codebase.
 | 8 | **Streaming polish kit**: sentence-aware chunker (abbreviation + multilingual punctuation, aggressive first-flush for TTFA) for `/ws/tts` + NLMS AEC so dictation works during playback | Patter `sentence_chunker.py`, `aec.py` | **Port** ([spec](#spec-8--streaming-polish-kit)) | M | Moves `/ws/tts` from C+ experiment toward production; AEC unlocks dictate-over-playback |
 | 9 | **Quality rails**: (a) extend our existing install-docs gate into a daily inventory-vs-docs drift job with rolling-issue automation; (b) LLM-judge eval harness as a *non-gating* semantic tier above our deterministic probe judges | Patter `docs-feature-drift.yml`, `evals/` | **Port** ([spec](#spec-9--quality-rails)) | S + M | (a) we already have `validate-install-docs.py` — this is the second half; (b) gives dub translation quality what the probe judges give DSP correctness |
 | 10 | **Practice adoptions** (no code): `PROJECT_STATUS.md`-style engine decision log; platform-gating flag audit in our engine registry (pre-empt voicebox's top bug class); add Chatterbox Turbo to the engine roster for paralinguistic tags | voicebox | n/a | S each | Cheap, compounding |
-| 11 | **Fix the pyvideotrans bridge**: their `_omnivoice.py` integration is **verified broken** (speaks Gradio `/_clone_fn` to our FastAPI :3900 — hard-stops on connect). Either ship a small Gradio-compatible shim or upstream a REST/OpenAI-style integration PR to pyvideotrans | pyvideotrans | **Build/PR** ([spec](#spec-11--pyvideotrans-bridge)) | S–M | 17.9k★ project routing users to us — the bridge is down right now |
+| 11 | **Fix the pyvideotrans bridge**: their `_omnivoice.py` integration is **verified broken** (speaks Gradio `/_clone_fn` to our FastAPI :5023 — hard-stops on connect). Either ship a small Gradio-compatible shim or upstream a REST/OpenAI-style integration PR to pyvideotrans | pyvideotrans | **Build/PR** ([spec](#spec-11--pyvideotrans-bridge)) | S–M | 17.9k★ project routing users to us — the bridge is down right now |
 | 12 | **Weighted voice mixing**: blend preset/cloned voices by ratio as a voice-design primitive | Kokoro-FastAPI (Apache-2.0) | **Port** | S–M | Cheap, differentiating, and feeds the voice-design surface where we're already ahead |
 | 13 | **Dynamic engine load/unload**: per-request model lifecycle (load on demand, unload on idle/VRAM pressure) — 🟡 **idle-unload shipped for both engine classes**: in-process default model via `model_manager.idle_worker`; subprocess-engine sidecars via `subprocess_backend.reap_idle_sidecars` (lock-guarded, `OMNIVOICE_SIDECAR_IDLE_TIMEOUT_S`, default 300 s). Cross-engine VRAM-pressure preemption (unload B to make room for A) still TODO | Speaches (MIT) | **Port** pattern | M | Multi-engine VRAM juggling is our chronic background pain; "Ollama for audio" solved it |
 | 14 | **Positioning kit** (no code): ElevenLabs-dubbing-cost comparison page + incremental-re-dub demo GIF; Show HN; name-collision disambiguation; "WisprFlow alternative" docs entry point | sentiment research | n/a | S each | Grounded in what users actually search; details in [positioning moves](#positioning-moves) |
@@ -553,9 +553,9 @@ duration/post-process flags) that matches a 12-input Gradio clone function from 
 older or forked VoiceStudio build. It expects a filesystem path to a wav back.
 
 **Verdict: broken against current VoiceStudio.** Our backend is FastAPI on
-:3900 (`backend/main.py`) with REST routers; we expose no Gradio app and no
+:5023 (`backend/main.py`) with REST routers; we expose no Gradio app and no
 `/_clone_fn` (our only Gradio surface is the optional SoniTranslate *subprocess* on
-:7860 — a different application). A gradio client pointed at :3900 fails fetching
+:7860 — a different application). A gradio client pointed at :5023 fails fetching
 the Gradio config, which lands in pyvideotrans's fatal "Could not fetch config"
 branch — users get an immediate hard stop. Their tracker already has an open bug
 against this integration. Remedies in Spec 11.
@@ -1005,7 +1005,7 @@ log (with two-party-consent warning before audio recording); (6) honest jurisdic
 notice in docs.
 
 **Scope ladder:** **v1 (S–M, mostly docs):** OVS as TTS/STT provider for
-pipecat/LiveKit — both verified to point at `localhost:3900/v1` via `base_url`
+pipecat/LiveKit — both verified to point at `localhost:5023/v1` via `base_url`
 today; ship a `docs/agentic-voice.md` recipe + a pipecat smoke test, fix whatever
 param mismatches it exposes. Users wire their own agent; we stay a model server.
 **v2 (M–L):** built-in Discord persona bot (opt-in by construction — user supplies
@@ -1236,7 +1236,7 @@ only if we ship prebuilt binaries.
 
 | # | Action | Mode | Effort | First rung |
 |---|---|---|---|---|
-| 15 | Agentic v1: provider recipe + pipecat smoke test against `:3900/v1` | Docs + test | S–M | §R1 v1 |
+| 15 | Agentic v1: provider recipe + pipecat smoke test against `:5023/v1` | Docs + test | S–M | §R1 v1 |
 | 16 | Remote backend: URL setting + bearer token + Tailscale docs page | Build | M total | §R2 rungs 1–3 |
 | 17 | Audiobook v1: EPUB ingest → chapterized m4b → ACX mastering | Build (+ port Apache-2.0 pieces) | M+S+S–M | §R3 A1–A3 |
 | 18 | `.ovsvoice` portable persona export/import | Build | S–M | §R3 G1 |

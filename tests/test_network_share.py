@@ -52,9 +52,9 @@ def test_mcp_lan_hosts_exist_only_while_pin_gated_sharing_is_enabled():
 
 # ── Configurable ports (issue: user-configurable network ports) ──────────────
 
-def test_backend_port_defaults_to_3900(monkeypatch):
+def test_backend_port_defaults_to_5023(monkeypatch):
     monkeypatch.delenv("OMNIVOICE_PORT", raising=False)
-    assert ns.backend_port() == 3900
+    assert ns.backend_port() == 5023
 
 
 def test_backend_port_honors_env(monkeypatch):
@@ -65,7 +65,7 @@ def test_backend_port_honors_env(monkeypatch):
 def test_backend_port_bad_env_falls_back(monkeypatch):
     for value in ("", "not-a-number"):
         monkeypatch.setenv("OMNIVOICE_PORT", value)
-        assert ns.backend_port() == 3900
+        assert ns.backend_port() == 5023
 
 
 def test_share_port_base_defaults_to_backend_plus_one(monkeypatch):

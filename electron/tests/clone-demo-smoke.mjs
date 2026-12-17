@@ -1,11 +1,11 @@
-﻿import { chromium } from 'playwright';
+import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const page = await browser.newPage();
 let ready = false;
 let requests = 0;
 try {
-  const engines = await (await page.request.get('http://127.0.0.1:3900/engines')).json();
+  const engines = await (await page.request.get('http://127.0.0.1:5023/engines')).json();
   await page.route('**/api/engines', (route) => {
     const data = structuredClone(engines);
     data.tts.backends = data.tts.backends.map((backend) => ({ ...backend, available: ready }));

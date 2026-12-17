@@ -127,8 +127,18 @@ class IndexTTS2Backend(SubprocessBackend):
     id = "indextts2"
     display_name = "IndexTTS 2.5 (multilingual emotion-controlled cloning)"
     supports_voice_design = False  # requires ref audio for timbre
+    requires_ref_audio = True  # no preset voices: every render clones a clip
     supports_emotion = True  # graded emo_vector / emo_text / emo_alpha (#1208)
     _DEFAULT_SAMPLE_RATE = 24000
+
+    #: Set after a synthesize dies with a LOST accelerator context. The retry
+    #: and every later request served by this instance then launch the sidecar
+    #: in full precision, the one launch setting that cannot fault mid-kernel on
+    #: hardware that otherwise works (#2372 class). Per instance, not per class:
+    #: an audiobook render builds one backend for the whole job, so the rest of
+    #: that book benefits, while a later job on a healthy device keeps its speed.
+    _force_fp32 = False
+
     # Explicit so IndexTTS2 stops advertising the inherited CPU-only default:
     # the sidecar runs the IndexTTS PyTorch model on CUDA when present, else
     # CPU. ROCm is claimed since the one-click installer puts a ROCm torch in
@@ -216,6 +226,10 @@ class IndexTTS2Backend(SubprocessBackend):
     def venv_python(cls):
         from engines.indextts.bootstrap import resolve_indextts_venv
         return resolve_indextts_venv()
+
+    def _sidecar_env_overrides(self) -> dict:
+        """Launch the sidecar in fp32 once this instance has seen a lost context."""
+        return {"OMNIVOICE_INDEXTTS_FP16": "0"} if self._force_fp32 else {}
 
     @property
     def recv_timeout_s(self) -> float:
@@ -344,7 +358,29 @@ class IndexTTS2Backend(SubprocessBackend):
 
         # Delegate to SubprocessBackend.generate which handles the JSON
         # round-trip, GPU slot acquire/release, and int16 PCM decode.
-        return super().generate(text, **forwarded)
+        try:
+            return super().generate(text, **forwarded)
+        except Exception as exc:
+            if self._force_fp32:
+                raise  # already the fault-proof configuration; nothing left to try
+            from core.failure import is_accelerator_context_fault
+
+            if not is_accelerator_context_fault(exc):
+                raise
+            # The GPU context died mid-synthesis ("CUDA error: unknown error",
+            # a device-side assert, a Windows display-driver reset). The
+            # SubprocessBackend already retired that sidecar, so this retry gets
+            # a fresh context — and reduced precision is the one launch setting
+            # known to fault this way on otherwise-working hardware (#2372), so
+            # it runs in fp32. Without this, every chapter of a render repeated
+            # the same dead-context failure and the job ended as
+            # "all N chapters failed to render".
+            logger.warning(
+                "IndexTTS2: synthesize lost the accelerator context (%s); "
+                "retrying once in full precision", exc,
+            )
+            self._force_fp32 = True
+            return super().generate(text, **forwarded)
 
 
 __all__ = ["IndexTTS2Backend"]

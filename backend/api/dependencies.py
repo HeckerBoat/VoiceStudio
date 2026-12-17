@@ -40,7 +40,7 @@ def _server_mode() -> bool:
 
     In Docker the loopback gate is *unenforceable*: Docker's network NAT
     rewrites ``request.client.host`` to the bridge gateway (e.g. 172.17.0.1)
-    even for a localhost-only ``-p 127.0.0.1:3900:3900`` mapping, so every
+    even for a localhost-only ``-p 127.0.0.1:5023:5023`` mapping, so every
     request looks non-loopback and the gate 403s the operator out of the
     system/settings routes they need (issue #261 — incl. ``/system/info``,
     which blanks the version display).

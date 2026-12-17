@@ -381,6 +381,15 @@ def build_engine_env(
     """
     env = dict(base_env if base_env is not None else os.environ)
 
+    # UTF-8 mode for the engine's interpreter, same class as the backend's own
+    # stdio fix (#1155): on Chinese/Japanese Windows a child's stdio and
+    # default-encoded `open()` are cp936/cp932, so printing or writing user
+    # text with an out-of-codepage character (U+2011, emoji, …) raises
+    # UnicodeEncodeError and fails the run. Engine launchers build their env
+    # here, so this is the one seam that covers all of them. Explicit user
+    # value wins.
+    env.setdefault("PYTHONUTF8", "1")
+
     # AUTH-04: HF token injection from the resolver cascade. We import lazily
     # so the helper is callable in test contexts that don't stand up the
     # full settings_store / DB.

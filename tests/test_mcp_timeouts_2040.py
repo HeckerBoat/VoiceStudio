@@ -1,13 +1,17 @@
 """#2040 — the MCP tools gave up after a fixed 120 s while the backend's own
 budgets run longer (ASR: 300 s), so a request the backend would have finished
-came back as an empty client-side timeout."""
+came back as an empty client-side timeout.
+
+Since the compute-time budget was removed (owner decision, 2026-12-15) the only
+bound on one generate is the 24 h wedge cap, so the tools wait for that cap plus
+the separate cold-load and queue clocks.
+"""
 import pytest
 
 _BUDGET_VARS = (
     "OMNIVOICE_MCP_TIMEOUT_S",
     "OMNIVOICE_ASR_TRANSCRIBE_TIMEOUT_S",
-    "OMNIVOICE_GENERATE_TIMEOUT_S",
-    "OMNIVOICE_CPU_GENERATE_TIMEOUT_S",
+    "OMNIVOICE_JOB_WEDGE_CAP_S",
     "OMNIVOICE_GPU_QUEUE_TIMEOUT_S",
     "OMNIVOICE_MODEL_LOAD_TIMEOUT",
     "OMNIVOICE_PROGRESS_EXTENSION_CAP_S",
@@ -15,15 +19,12 @@ _BUDGET_VARS = (
 )
 QUEUE = 1800.0
 GRACE = 30.0
+CAP = 86400.0
 
 
-def _generate_wait(
-    execution, *, queue=QUEUE, model_load=1200.0, extension_cap=1800.0,
-    reference_base=600.0,
-):
-    execution += 5.0  # sidecar watchdog grace
-    reference = queue + reference_base + max(extension_cap, 3.0 * reference_base)
-    return model_load + reference + queue + execution + max(extension_cap, 3.0 * execution) + GRACE
+def _generate_wait(cap=CAP, *, queue=QUEUE, model_load=1200.0, extension_cap=1800.0):
+    reference = queue + cap + max(extension_cap, 3.0 * cap)
+    return model_load + reference + queue + cap + max(extension_cap, 3.0 * cap) + GRACE
 
 
 @pytest.fixture
@@ -45,36 +46,25 @@ def test_a_raised_asr_budget_is_followed(post_timeout, monkeypatch):
     assert post_timeout("transcribe") == 900.0 + GRACE
 
 
-def test_generation_covers_the_queue_and_the_length_scaled_budget(post_timeout):
-    # With the default CPU budget the backend grants up to the automatic ceiling
-    # for text whose normalized length the tool cannot see (#2609), so the tool
-    # waits for that ceiling whatever the typed length.
-    from core.generate_budget import CPU_AUTO_CAP_S
-
-    assert post_timeout("generate", "short") == _generate_wait(CPU_AUTO_CAP_S)
-    assert post_timeout("generate", "x" * 1600) == _generate_wait(CPU_AUTO_CAP_S)
+def test_generation_waits_for_the_24_hour_stuck_cap(post_timeout):
+    assert post_timeout("generate", "short") == _generate_wait()
+    # No length scaling any more: the typed length cannot change the wait.
+    assert post_timeout("generate", "x" * 5000) == _generate_wait()
 
 
-def test_the_larger_cpu_generation_budget_wins(post_timeout, monkeypatch):
-    monkeypatch.setenv("OMNIVOICE_CPU_GENERATE_TIMEOUT_S", "900")
-    assert post_timeout("generate", "short") == _generate_wait(900.0, reference_base=900.0)
-    # An explicit CPU budget is authoritative and uncapped: no ceiling applies.
-    assert post_timeout("generate", "x" * 1600) == _generate_wait(
-        900.0 + (1600 * 16 - 1200) / 40.0, reference_base=900.0,
-    )
-
-
-def test_a_raised_gpu_generation_budget_wins_when_larger(post_timeout, monkeypatch):
-    monkeypatch.setenv("OMNIVOICE_GENERATE_TIMEOUT_S", "1200")
-    monkeypatch.setenv("OMNIVOICE_CPU_GENERATE_TIMEOUT_S", "600")
-    assert post_timeout("generate", "short") == _generate_wait(1200.0, reference_base=1200.0)
+def test_a_raised_wedge_cap_is_followed(post_timeout, monkeypatch):
+    monkeypatch.setenv("OMNIVOICE_JOB_WEDGE_CAP_S", "172800")
+    assert post_timeout("generate", "short") == _generate_wait(172_800.0)
 
 
 def test_a_shorter_queue_budget_is_followed(post_timeout, monkeypatch):
     monkeypatch.setenv("OMNIVOICE_GPU_QUEUE_TIMEOUT_S", "60")
-    from core.generate_budget import CPU_AUTO_CAP_S
+    assert post_timeout("generate", "short") == _generate_wait(queue=60.0)
 
-    assert post_timeout("generate", "short") == _generate_wait(CPU_AUTO_CAP_S, queue=60.0)
+
+def test_a_raised_model_load_budget_is_followed(post_timeout, monkeypatch):
+    monkeypatch.setenv("OMNIVOICE_MODEL_LOAD_TIMEOUT", "2000")
+    assert post_timeout("generate", "short") == _generate_wait(model_load=2000.0)
 
 
 def test_an_explicit_mcp_timeout_still_wins(post_timeout, monkeypatch):
@@ -123,46 +113,13 @@ def test_generation_never_gives_up_before_the_backend(post_timeout, device, text
     assert post_timeout("generate", text) > backend_worst
 
 
-def test_cpu_generation_covers_cold_load_and_progress_extensions(post_timeout):
-    # Fail-before: queue + base + grace was 9,030 s, but a progressing CPU
-    # render can legally use 28,800 s of compute alone. Sidecar grace is
-    # included before sizing its extension, just as in the real guard.
-    assert post_timeout("generate", "x" * 2000) == 36_050.0
-
-
-def test_a_raised_model_load_budget_is_followed(post_timeout, monkeypatch):
-    monkeypatch.setenv("OMNIVOICE_MODEL_LOAD_TIMEOUT", "2000")
-    assert post_timeout("generate", "short") == 36_850.0
-
-
 @pytest.mark.parametrize("primary", [None, "", "10000"])
 def test_progress_extension_cap_honors_the_legacy_alias(post_timeout, monkeypatch, primary):
-    monkeypatch.setenv("OMNIVOICE_CPU_GENERATE_TIMEOUT_S", "900")
     monkeypatch.setenv("OMNIVOICE_MODEL_LOAD_TIMEOUT_S", "20000")
     if primary is not None:
         monkeypatch.setenv("OMNIVOICE_PROGRESS_EXTENSION_CAP_S", primary)
     cap = 10000.0 if primary else 20000.0
-    assert post_timeout("generate", "short") == _generate_wait(
-        900.0, extension_cap=cap, reference_base=900.0,
-    )
-
-
-def test_transcriptless_clone_covers_both_serial_jobs(post_timeout):
-    # Fail-before: the one-job wait was 31,850 s, but reference ASR and
-    # synthesis can together consume 36,000 s under their separate guards.
-    reference = QUEUE + 600.0 + 1800.0
-    synthesis = QUEUE + 7200.0 + 21_600.0
-    assert post_timeout("generate", "x" * 2000) > 1200.0 + reference + synthesis
-
-
-def test_reference_transcription_uses_generation_not_standalone_asr_budget(post_timeout, monkeypatch):
-    monkeypatch.setenv("OMNIVOICE_CPU_GENERATE_TIMEOUT_S", "2000")
-    monkeypatch.setenv("OMNIVOICE_GPU_QUEUE_TIMEOUT_S", "60")
-    monkeypatch.setenv("OMNIVOICE_PROGRESS_EXTENSION_CAP_S", "10000")
-    monkeypatch.setenv("OMNIVOICE_ASR_TRANSCRIBE_TIMEOUT_S", "50000")
-    assert post_timeout("generate", "short") == _generate_wait(
-        2000.0, queue=60.0, extension_cap=10000.0, reference_base=2000.0,
-    )
+    assert post_timeout("generate", "short") == _generate_wait(extension_cap=cap)
 
 
 def test_model_load_and_progress_settings_do_not_change_transcribe(post_timeout, monkeypatch):

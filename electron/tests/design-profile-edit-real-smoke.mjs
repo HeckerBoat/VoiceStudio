@@ -8,7 +8,7 @@ let id;
 let importedId;
 let previewId;
 try {
-  const response = await page.request.post('http://127.0.0.1:3900/profiles', {
+  const response = await page.request.post('http://127.0.0.1:5023/profiles', {
     multipart: {
       name,
       kind: 'design',
@@ -20,7 +20,7 @@ try {
   });
   assert.equal(response.status(), 200);
   id = (await response.json()).id;
-  const initial = await (await page.request.get('http://127.0.0.1:3900/profiles/' + id)).json();
+  const initial = await (await page.request.get('http://127.0.0.1:5023/profiles/' + id)).json();
   await page.goto('http://localhost:3912/#/design');
   await page.getByText('Saved voices', { exact: true }).click();
   await page.getByRole('button', { name: 'Edit voice profile: ' + name, exact: true }).click();
@@ -44,7 +44,7 @@ try {
     assert.equal(await page.locator('#design-script').inputValue(), 'Preserved design draft');
     await pane.getByRole('button', { name: 'Lock voice identity', exact: true }).click();
     await pane.getByRole('button', { name: 'Locked', exact: true }).waitFor();
-    const locked = await (await page.request.get('http://127.0.0.1:3900/profiles/' + id)).json();
+    const locked = await (await page.request.get('http://127.0.0.1:5023/profiles/' + id)).json();
     assert.equal(locked.is_locked, 1);
     assert.ok(locked.locked_audio_path);
     assert.equal(locked.seed, Number(result.headers()['x-seed']));
@@ -55,7 +55,7 @@ try {
     await pane.getByRole('button', { name: 'Unlock', exact: true }).click();
     await pane.getByRole('button', { name: 'Confirm', exact: true }).click();
     await pane.getByRole('button', { name: 'Unlock', exact: true }).waitFor({ state: 'hidden' });
-    const unlocked = await (await page.request.get('http://127.0.0.1:3900/profiles/' + id)).json();
+    const unlocked = await (await page.request.get('http://127.0.0.1:5023/profiles/' + id)).json();
     assert.equal(unlocked.is_locked, 0);
     assert.equal(unlocked.seed, null);
     assert.equal(unlocked.locked_audio_path, '');
@@ -75,20 +75,20 @@ try {
     mimeType: 'application/zip',
     buffer: readFileSync(await bundle.path()),
   };
-  const imported = await page.request.post('http://127.0.0.1:3900/personas/import', {
+  const imported = await page.request.post('http://127.0.0.1:5023/personas/import', {
     multipart: { file },
   });
   assert.equal(imported.status(), 200);
   importedId = (await imported.json()).profile_id;
   const restored = await (
-    await page.request.get('http://127.0.0.1:3900/profiles/' + importedId)
+    await page.request.get('http://127.0.0.1:5023/profiles/' + importedId)
   ).json();
   assert.equal(restored.kind, initial.kind);
   assert.equal(restored.seed, initial.seed);
   assert.deepEqual(JSON.parse(restored.vd_states), JSON.parse(initial.vd_states));
   await pane.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: name + ' edited', exact: true }).waitFor();
-  const updated = await (await page.request.get('http://127.0.0.1:3900/profiles/' + id)).json();
+  const updated = await (await page.request.get('http://127.0.0.1:5023/profiles/' + id)).json();
   assert.equal(updated.seed, initial.seed);
   assert.equal(updated.kind, 'design');
   assert.deepEqual(JSON.parse(updated.vd_states), JSON.parse(initial.vd_states));
@@ -99,9 +99,9 @@ try {
   );
 } finally {
   if (previewId)
-    await page.request.delete('http://127.0.0.1:3900/history/' + encodeURIComponent(previewId));
+    await page.request.delete('http://127.0.0.1:5023/history/' + encodeURIComponent(previewId));
   if (importedId)
-    await page.request.delete('http://127.0.0.1:3900/profiles/' + encodeURIComponent(importedId));
-  if (id) await page.request.delete('http://127.0.0.1:3900/profiles/' + encodeURIComponent(id));
+    await page.request.delete('http://127.0.0.1:5023/profiles/' + encodeURIComponent(importedId));
+  if (id) await page.request.delete('http://127.0.0.1:5023/profiles/' + encodeURIComponent(id));
   await browser.close();
 }

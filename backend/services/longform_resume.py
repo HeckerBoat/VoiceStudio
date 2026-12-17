@@ -9,8 +9,9 @@ resumed later *without the user still having the original script* — which matt
 for Stories, whose plan is compiled from cast+lines and can't be retyped.
 
 Pure file/JSON I/O (no torch, no model) so it's unit-testable. The router wires
-it into the SSE renderer (write on start, clear on done) and exposes
-``GET /audiobook/jobs`` (resumable) + ``POST /audiobook/resume/{job_id}``.
+it into the SSE renderer (write on start, clear on done) and exposes Stories
+through ``GET /audiobook/jobs`` + ``POST /audiobook/resume/{job_id}``.
+Interrupted audiobooks are not offered through those recovery endpoints.
 """
 from __future__ import annotations
 

@@ -4,9 +4,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GenerationProvider, useGenerateClone } from './use-generate';
 import { patchCloneSettings } from '@/lib/store/clone-settings';
-import { generateClone } from '@/lib/api/generate';
+import { toGenerateForm } from '@/lib/api/generate';
+import { consumeTaskStream } from '@/lib/api/event-stream';
 import { setLatestOutput } from '@/lib/store/output';
 import { queryKeys } from '@/lib/query';
+import { resetTaskQueue, taskQueueStore, type QueueTask, type TaskKind } from '@/lib/task-queue';
 import type { Profile } from '@/lib/api/types';
 const modelStatus = vi.hoisted(() => ({
   value: { status: 'loading', loading: true } as {
@@ -16,9 +18,39 @@ const modelStatus = vi.hoisted(() => ({
     progress?: number;
   },
 }));
+/** Controls the `POST /generate/job` submission outcome for each test. */
+const jobSubmit = vi.hoisted(() => ({ reject: null as Error | null }));
+/**
+ * Controls the job SSE stream: `impl(onEvent)` runs instead of the default
+ * (one `done` event), enabling pending-run and progress-event scenarios.
+ */
+const jobEvents = vi.hoisted(() => ({
+  impl: null as null | ((onEvent: (event: Record<string, unknown>) => boolean) => unknown),
+}));
 vi.mock('@/lib/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/client')>()),
-  apiJson: vi.fn().mockImplementation(() => Promise.resolve(modelStatus.value)),
+  apiFetch: vi.fn(async () => ({ blob: async () => new Blob(['audio']) })),
+  apiJson: vi.fn().mockImplementation((path: string) => {
+    if (path === '/generate/job') {
+      if (jobSubmit.reject) {
+        const error = jobSubmit.reject;
+        jobSubmit.reject = null;
+        return Promise.reject(error);
+      }
+      return Promise.resolve({ job_id: 'job-1' });
+    }
+    return Promise.resolve(modelStatus.value);
+  }),
+}));
+vi.mock('@/lib/api/event-stream', () => ({
+  consumeTaskStream: vi.fn(
+    (_path: string, onEvent: (event: Record<string, unknown>) => boolean) => {
+      if (jobEvents.impl) return Promise.resolve(jobEvents.impl(onEvent));
+      return Promise.resolve(
+        onEvent({ type: 'done', id: 'take-1', audio_path: 'take.wav', duration: 1, gen_time: 1, seed: 1 }),
+      );
+    },
+  ),
 }));
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), info: vi.fn(), success: vi.fn(), warning: vi.fn() },
@@ -41,6 +73,7 @@ vi.mock('./use-engines', () => ({
 }));
 vi.mock('@/lib/api/generate', () => ({
   generateClone: vi.fn(),
+  toGenerateForm: vi.fn(() => new FormData()),
   sanitizeInstruct: () => ({ instruct: '', unsupported: [], duplicates: [], conflicts: [] }),
 }));
 vi.mock('@/lib/store/output', () => ({ setLatestOutput: vi.fn() }));
@@ -57,14 +90,81 @@ function Consumer({ name }: { name: string }) {
     </>
   );
 }
+describe('page-scoped composer state', () => {
+  function runningAudiobook(): QueueTask {
+    return {
+      id: 'book',
+      kind: 'audiobook',
+      name: 'Book',
+      status: 'running',
+      createdAt: 1,
+      startedAt: 1,
+      finishedAt: null,
+      progress: 10,
+      accumulatedMs: 0,
+      jobId: null,
+      outputText: 'Chapter',
+      outputPath: null,
+      outputFileName: 'Book',
+      outputDir: null,
+      outputDirBookmark: null,
+      outputFilePath: null,
+      outputFilePathKind: null,
+      error: null,
+      retryCount: 0,
+      config: { mode: 'audiobook', text: 'Chapter' },
+      dedupeKey: 'book',
+    };
+  }
+
+  function Scoped({ name, kinds }: { name: string; kinds?: readonly TaskKind[] }) {
+    const state = useGenerateClone(kinds);
+    return (
+      <button onClick={() => void state.generate()}>
+        {name}:{state.isGenerating ? 'running' : 'idle'}
+      </button>
+    );
+  }
+
+  it('leaves the clone and design pages usable while a queue task runs (basic requirement 14)', async () => {
+    patchCloneSettings({ text: 'Hello', selectedProfileId: 'voice-1', autoPlay: false });
+    taskQueueStore.setState(() => ({ paused: true, tasks: [runningAudiobook()] }));
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <GenerationProvider>
+          <Scoped name="clone" kinds={['clone']} />
+          <Scoped name="design" kinds={['design']} />
+        </GenerationProvider>
+      </QueryClientProvider>,
+    );
+    try {
+      expect(await screen.findByText('clone:idle')).toBeInTheDocument();
+      expect(screen.getByText('design:idle')).toBeInTheDocument();
+
+      // The clone page still accepts new work: clicking only queues it.
+      fireEvent.click(screen.getByText('clone:idle'));
+      await screen.findByText('clone:running');
+      expect(screen.getByText('design:idle')).toBeInTheDocument();
+      expect(toGenerateForm).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        view.unmount();
+        resetTaskQueue();
+      });
+    }
+  });
+});
+
 describe('shared generation lifecycle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     modelStatus.value = { status: 'loading', loading: true };
+    jobSubmit.reject = null;
+    jobEvents.impl = null;
   });
   it('keeps failures inline without a duplicate toast', async () => {
     patchCloneSettings({ text: 'Hello', selectedProfileId: 'voice-1', autoPlay: false });
-    vi.mocked(generateClone).mockRejectedValueOnce(new Error('write failed'));
+    jobSubmit.reject = new Error('write failed');
     function ErrorConsumer() {
       const state = useGenerateClone();
       return (
@@ -84,17 +184,17 @@ describe('shared generation lifecycle', () => {
     fireEvent.click(screen.getByText('retry test'));
     await screen.findByText('write failed');
     expect(toast.error).not.toHaveBeenCalled();
-    vi.mocked(generateClone).mockClear();
+    vi.mocked(toGenerateForm).mockClear();
   });
   it('shares progress across consumers and survives a view unmount', async () => {
     patchCloneSettings({ text: 'Hello', selectedProfileId: 'voice-1', autoPlay: false });
-    let complete!: (value: unknown) => void;
-    vi.mocked(generateClone).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          complete = resolve as (value: unknown) => void;
-        }),
-    );
+    let sendEvent!: (event: Record<string, unknown>) => boolean;
+    let finish!: () => void;
+    jobEvents.impl = (onEvent) =>
+      new Promise<boolean>((resolve) => {
+        sendEvent = onEvent;
+        finish = () => resolve(true);
+      });
     const client = new QueryClient();
     const tree = (editor: boolean) => (
       <QueryClientProvider client={client}>
@@ -109,30 +209,23 @@ describe('shared generation lifecycle', () => {
     await screen.findByText('composer:running');
     await waitFor(() => expect(screen.getByTestId('composer-stage')).toHaveTextContent('loading'));
     act(() => {
-      vi.mocked(generateClone).mock.calls[0]?.[1]?.onProgress?.(25);
+      sendEvent({ type: 'progress', percent: 25 });
     });
     await waitFor(() =>
       expect(screen.getByTestId('composer-stage')).toHaveTextContent('receiving'),
     );
     view.rerender(tree(false));
-    expect(vi.mocked(generateClone).mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
-    const result = {
-      blob: new Blob(),
-      id: 'take-1',
-      audioPath: 'take.wav',
-      durationSeconds: 1,
-      genTimeSeconds: 1,
-      seed: 1,
-      routing: null,
-      dropped: null,
-    };
+    expect(vi.mocked(consumeTaskStream).mock.calls[0]?.[2]?.aborted).toBe(false);
     await act(async () => {
-      complete(result);
+      sendEvent({ type: 'done', id: 'take-1', audio_path: 'take.wav', duration: 1, gen_time: 1, seed: 1 });
+      finish();
     });
     await waitFor(() => expect(screen.getByText('composer:idle')).toBeInTheDocument());
-    expect(generateClone).toHaveBeenCalledTimes(1);
-    expect(setLatestOutput).toHaveBeenCalledWith(result, 'Hello');
-    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(consumeTaskStream).toHaveBeenCalledTimes(1);
+    const outputArg = vi.mocked(setLatestOutput).mock.calls[0]?.[0];
+    expect(outputArg).toMatchObject({ id: 'take-1', audioPath: 'take.wav' });
+    // Rule §33: neither queueing nor finishing a task pops a toast.
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('surfaces the backend model-loading sub-stage and progress', async () => {
@@ -143,13 +236,13 @@ describe('shared generation lifecycle', () => {
       sub_stage: 'compiling',
       progress: 62,
     };
-    let complete!: (value: unknown) => void;
-    vi.mocked(generateClone).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          complete = resolve as (value: unknown) => void;
-        }),
-    );
+    let sendEvent!: (event: Record<string, unknown>) => boolean;
+    let finish!: () => void;
+    jobEvents.impl = (onEvent) =>
+      new Promise<boolean>((resolve) => {
+        sendEvent = onEvent;
+        finish = () => resolve(true);
+      });
 
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -167,16 +260,8 @@ describe('shared generation lifecycle', () => {
       expect(screen.getByTestId('runtime-model-progress')).toHaveTextContent('62');
     } finally {
       await act(async () => {
-        complete({
-          blob: new Blob(),
-          id: 'take-2',
-          audioPath: 'take.wav',
-          durationSeconds: 1,
-          genTimeSeconds: 1,
-          seed: 1,
-          routing: null,
-          dropped: null,
-        });
+        sendEvent({ type: 'done', id: 'take-2', audio_path: 'take.wav', duration: 1, gen_time: 1, seed: 1 });
+        finish();
       });
     }
   });
@@ -184,7 +269,7 @@ describe('shared generation lifecycle', () => {
 
 it('design generation ignores a selected clone profile and sends its own script and seed', async () => {
   patchCloneSettings({ text: 'Clone script', selectedProfileId: 'clone-profile', autoPlay: false });
-  vi.mocked(generateClone).mockClear().mockRejectedValueOnce(new Error('stop after request'));
+  jobSubmit.reject = new Error('stop after request');
   function DesignConsumer() {
     const state = useGenerateClone();
     return (
@@ -209,7 +294,7 @@ it('design generation ignores a selected clone profile and sends its own script 
   );
   fireEvent.click(screen.getByText('design test'));
   await screen.findByText('stop after request');
-  expect(generateClone).toHaveBeenCalledWith(
+  expect(toGenerateForm).toHaveBeenCalledWith(
     expect.objectContaining({
       text: 'Design script',
       seed: 42,
@@ -217,12 +302,11 @@ it('design generation ignores a selected clone profile and sends its own script 
       refAudio: null,
       refText: undefined,
     }),
-    expect.anything(),
   );
 });
 
 it('attributes generation to an explicitly selected designed voice', async () => {
-  vi.mocked(generateClone).mockClear().mockRejectedValueOnce(new Error('stop after request'));
+  jobSubmit.reject = new Error('stop after request');
   function DesignConsumer() {
     const state = useGenerateClone();
     return (
@@ -252,9 +336,8 @@ it('attributes generation to an explicitly selected designed voice', async () =>
   );
   fireEvent.click(screen.getByText('profile design test'));
   await screen.findByText('stop after request');
-  expect(generateClone).toHaveBeenCalledWith(
+  expect(toGenerateForm).toHaveBeenCalledWith(
     expect.objectContaining({ profileId: 'design-profile', text: 'Profile script', seed: 7 }),
-    expect.anything(),
   );
 });
 
@@ -265,7 +348,7 @@ it.each([
   'forwards design prose only to free-form engines (#2389, %s)',
   async (vocabulary, sent, expectedVocabulary) => {
     engine.vocabulary = vocabulary;
-    vi.mocked(generateClone).mockReset().mockRejectedValueOnce(new Error('stop'));
+    jobSubmit.reject = new Error('stop');
     function DesignConsumer() {
       const state = useGenerateClone();
       return (
@@ -290,12 +373,12 @@ it.each([
       </QueryClientProvider>,
     );
     fireEvent.click(screen.getByText('design ' + expectedVocabulary));
-    await waitFor(() => expect(generateClone).toHaveBeenCalled());
-    expect(generateClone).toHaveBeenCalledWith(
+    await waitFor(() => expect(toGenerateForm).toHaveBeenCalled());
+    expect(toGenerateForm).toHaveBeenCalledWith(
       expect.objectContaining({ instruct: sent, instructVocabulary: expectedVocabulary }),
-      expect.anything(),
     );
     engine.vocabulary = undefined;
+    jobSubmit.reject = null;
   },
 );
 
@@ -307,7 +390,8 @@ it.each([
   'blocks Voice Design on an engine that declares it cannot design (supports_voice_design=%s)',
   async (design, expectedBlocker, sends) => {
     engine.design = design;
-    vi.mocked(generateClone).mockReset().mockRejectedValue(new Error('stop'));
+    vi.mocked(toGenerateForm).mockClear();
+    jobSubmit.reject = new Error('stop');
     function DesignConsumer() {
       const state = useGenerateClone();
       return (
@@ -325,12 +409,13 @@ it.each([
     );
     const button = screen.getByText(`blocker ${expectedBlocker} ${String(sends)}`);
     fireEvent.click(button);
-    if (sends) await waitFor(() => expect(generateClone).toHaveBeenCalled());
+    if (sends) await waitFor(() => expect(toGenerateForm).toHaveBeenCalled());
     else {
       await act(async () => {});
-      expect(generateClone).not.toHaveBeenCalled();
+      expect(toGenerateForm).not.toHaveBeenCalled();
     }
     engine.design = undefined;
+    jobSubmit.reject = null;
   },
 );
 
@@ -349,7 +434,8 @@ it.each([
   async (_label, sample, design, cloning, expectedBlocker, sends) => {
     engine.design = design;
     engine.cloning = cloning;
-    vi.mocked(generateClone).mockReset().mockRejectedValue(new Error('stop'));
+    vi.mocked(toGenerateForm).mockClear();
+    jobSubmit.reject = new Error('stop');
     const profile = {
       id: 'voice-design',
       kind: 'design',
@@ -379,16 +465,16 @@ it.each([
     );
     fireEvent.click(screen.getByText(`linked ${expectedBlocker}`));
     if (sends) {
-      await waitFor(() => expect(generateClone).toHaveBeenCalled());
-      expect(generateClone).toHaveBeenCalledWith(
+      await waitFor(() => expect(toGenerateForm).toHaveBeenCalled());
+      expect(toGenerateForm).toHaveBeenCalledWith(
         expect.objectContaining({ profileId: profile.id, seed: undefined }),
-        expect.anything(),
       );
     } else {
       await act(async () => {});
-      expect(generateClone).not.toHaveBeenCalled();
+      expect(toGenerateForm).not.toHaveBeenCalled();
     }
     engine.design = undefined;
     engine.cloning = undefined;
+    jobSubmit.reject = null;
   },
 );

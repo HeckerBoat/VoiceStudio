@@ -116,7 +116,7 @@ bun run dev         # Electron with hot reload; it starts and supervises the bac
 ```
 
 Do not start the backend in a second terminal; Electron attaches to a backend
-already listening on port 3900, otherwise it starts its own. Other commands:
+already listening on port 5023, otherwise it starts its own. Other commands:
 
 | Command | What it does |
 |---|---|

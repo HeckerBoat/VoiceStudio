@@ -18,7 +18,7 @@ describe('SharingPanel', () => {
       if (String(url).includes('/system/info'))
         return Promise.resolve({
           ok: true,
-          json: async () => ({ backend_port: 3900, share_port_base: 3901, ui_port: 3901 }),
+          json: async () => ({ backend_port: 5023, share_port_base: 3901, ui_port: 3901 }),
         });
       return Promise.resolve({ ok: true, json: async () => ({ enabled: false }) });
     });

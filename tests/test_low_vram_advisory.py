@@ -221,8 +221,12 @@ def test_timeout_message_unchanged_on_cpu(monkeypatch):
 # ── the two reports really are one bug ───────────────────────────────────
 
 
-def test_the_300_vs_372_second_spread_is_just_text_length():
-    """#1226 saw 300s, #1222 saw 372s. If that difference were device-aware
-    they'd be separate bugs; it is purely the length-scaled budget."""
-    assert model_manager.generate_timeout_s("x" * 100, execution_device="cuda") == 300.0
-    assert model_manager.generate_timeout_s("x" * 4080, execution_device="cuda") == 372.0
+def test_the_floor_and_the_spread_used_to_be_one_length_scaled_budget():
+    """#1226 saw 300s, #1222 saw 372s (before the floor moved to 600s). That
+    spread is gone: there is no compute-time budget left, only the 24 h cap."""
+    assert model_manager.generate_timeout_s("x" * 100, execution_device="cuda") == (
+        model_manager.JOB_WEDGE_CAP_S
+    )
+    assert model_manager.generate_timeout_s("x" * 4080, execution_device="cuda") == (
+        model_manager.JOB_WEDGE_CAP_S
+    )

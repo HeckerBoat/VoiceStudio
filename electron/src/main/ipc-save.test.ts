@@ -76,7 +76,7 @@ beforeEach(async () => {
   registerIpc(
     {
       subscribe: () => () => {},
-      baseUrl: 'http://127.0.0.1:3900',
+      baseUrl: 'http://127.0.0.1:5023',
       requestHeaders: () => ({}),
     } as unknown as BackendSupervisor,
     () => owner as never,
@@ -84,6 +84,30 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
+  await rm(join(tmpdir(), 'exported-outputs.json'), { force: true });
+});
+
+it('deletes an output file it exported into a chosen folder', async () => {
+  const saved = (await native.handlers.get(CHANNELS.filesSaveAudioToDirectory)!(event, {
+    url: '/api/audio/take.wav',
+    directory,
+    fileName: 'named.wav',
+  })) as { path: string };
+  expect(await readFile(saved.path, 'utf8')).toBe('replacement audio bytes');
+
+  await expect(
+    native.handlers.get(CHANNELS.filesDeletePath)!(event, { path: saved.path }),
+  ).resolves.toBe(true);
+  expect(await readdir(directory)).toEqual([]);
+});
+
+it('refuses to delete a file this app never exported', async () => {
+  const keep = join(directory, 'keep.wav');
+  await writeFile(keep, 'keep');
+  await expect(
+    native.handlers.get(CHANNELS.filesDeletePath)!(event, { path: keep }),
+  ).rejects.toThrow('did not export');
+  expect(await readFile(keep, 'utf8')).toBe('keep');
 });
 
 const saves = [

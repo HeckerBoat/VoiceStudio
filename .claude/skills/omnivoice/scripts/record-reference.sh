@@ -140,7 +140,7 @@ fi
 echo "✓ done"
 echo
 echo "Next: POST to /profiles to create a voice profile:"
-echo "  curl -X POST http://127.0.0.1:3900/profiles \\"
+echo "  curl -X POST http://127.0.0.1:5023/profiles \\"
 echo "    -F \"name=my-voice\" \\"
 echo "    -F \"ref_audio=@$OUT\" \\"
 echo "    -F \"ref_text=<the exact text you spoke>\" \\"

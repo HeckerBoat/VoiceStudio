@@ -51,7 +51,7 @@ Before digging through the entries below, let the app diagnose itself:
 ## Backend cannot bind its local port
 
 Windows can reserve port ranges even when no process is listening. If the OS
-denies binding the default port 3900, Electron's managed backend selects another
+denies binding the default port 5023, Electron's managed backend selects another
 loopback port before launching; its API proxy and health checks follow that port
 automatically. Candidates advance by 1000, up to 16 alternatives, so additional
 app windows discover and attach to the same backend. A fresh launch retries the
@@ -528,10 +528,10 @@ restricted to a private tailnet; see [API authentication](../api-auth.md).
 
 ## 8. Docker LAN access — media preview 404
 
-**Symptom:** VoiceStudio loads on `http://<lan-ip>:3900` but the audio preview
+**Symptom:** VoiceStudio loads on `http://<lan-ip>:5023` but the audio preview
 pane shows 404s for `/media/...`.
 
-**Cause:** pre-v0.3, the frontend hardcoded `localhost:3900` for media-preview
+**Cause:** pre-v0.3, the frontend hardcoded `localhost:5023` for media-preview
 URLs, which is wrong when the UI is reached from a different LAN host.
 
 **Fix:** the frontend derives its API/media base from the page's own origin.
@@ -804,11 +804,12 @@ did was `generate:start (audio)`, a dub, or a dictation.
 Newer builds **bound** every GPU job — whole-file transcription, **chunked dub
 transcription**, **and** TTS generation: instead of hanging forever and starving
 the backend, a wedged job fails after a timeout with this exact guidance. Tune
-the bounds with `OMNIVOICE_ASR_TRANSCRIBE_TIMEOUT_S` (whole-file transcription)
-and `OMNIVOICE_GENERATE_TIMEOUT_S` (generation) — both in seconds, default 300
-— and `OMNIVOICE_TRANSCRIBE_CHUNK_TIMEOUT_S` (per-chunk dub transcription,
-default 120). **Raise** them for very long single files/generations, **lower**
-them to fail faster on a small machine.
+the bounds with `OMNIVOICE_ASR_TRANSCRIBE_TIMEOUT_S` (whole-file transcription,
+default 300), `OMNIVOICE_TRANSCRIBE_CHUNK_TIMEOUT_S` (per-chunk dub
+transcription, default 120) and `OMNIVOICE_JOB_WEDGE_CAP_S` (the 24-hour cap on
+one task's execution time, after which the task is treated as stuck and
+skipped). **Raise** them for very long single files/generations, **lower** them
+to fail faster on a small machine.
 
 Saving a cloned voice without a transcript transcribes the reference with an
 installed speech-to-text model for at most 60 seconds
@@ -816,23 +817,12 @@ installed speech-to-text model for at most 60 seconds
 without a transcript, and the first generation with it reuses the finished
 transcription. Installed models load from disk, so saving works offline.
 
-CPU-only hosts use a bounded 600-second generation floor because correct CPU
-synthesis can take longer than the accelerated five-minute budget. Override it
-with `OMNIVOICE_CPU_GENERATE_TIMEOUT_S` — an explicit value here always
-governs CPU-family generation, independent of `OMNIVOICE_GENERATE_TIMEOUT_S`.
-Setting *only* `OMNIVOICE_GENERATE_TIMEOUT_S` still governs CPU hosts too, the
-same as it always has (a quick way to lower the watchdog everywhere with one
-var); it only stops doing so once you also set an explicit
-`OMNIVOICE_CPU_GENERATE_TIMEOUT_S`, which then takes precedence for CPU jobs.
-
-Both budgets are also editable from **Settings → Performance & Device →
-Compute-time budget** — no env var or config file needed. A value saved there
-persists across restarts but only takes effect on the *next* backend restart
-(the running process already read the old value at startup), which the panel
-states — and if an external env var (shell profile, `.env`, Docker `-e`,
-systemd unit, …) is already providing the same key, the panel says so instead,
-since that external value keeps winning on every future restart too, not just
-this one.
+**There is no compute-time budget for generation** (owner decision,
+2026-12-15): a slow render — CPU or accelerated, short or long — is allowed to
+finish, and the 24-hour stuck-task cap is the only thing that ends it. The old
+`OMNIVOICE_GENERATE_TIMEOUT_S` / `OMNIVOICE_CPU_GENERATE_TIMEOUT_S` variables and
+the **Settings → Performance & Device → Compute-time budget** panel were removed
+with it; a value still exported in your shell is simply ignored.
 
 **While the backend is busy, the app now stays usable.** The desktop shell polls
 the backend's `/health` endpoint while you work, and a long GPU job can hold the
@@ -846,10 +836,10 @@ clears itself as soon as the job releases the event loop. If the dot turns
 
 **Two things changed here** ([#1190](https://github.com/debpalash/VoiceStudio/issues/1190)):
 
-- **Waiting in line is no longer counted as compute.** The generate budget used
-  to start the moment a job was *queued*, so on a 1-worker machine a request
-  sitting behind a busy one burned its whole 300s without executing a single
-  instruction and then blamed your hardware. The budget now starts when a
+- **Waiting in line is not counted as compute.** The execution clock used to
+  start the moment a job was *queued*, so on a 1-worker machine a request
+  sitting behind a busy one burned its whole allowance without executing a
+  single instruction and then blamed your hardware. The clock now starts when a
   worker actually picks the job up. Queue wait has its own, far more generous
   bound (`OMNIVOICE_GPU_QUEUE_TIMEOUT_S`, default 1800s); crossing *that*
   reports a saturated pool — an explicitly **retryable** condition, not a
@@ -861,12 +851,6 @@ clears itself as soon as the job releases the event loop. If the dot turns
   immediate retry often failed too, and why a long batch could die a few
   segments in. **Give the abandoned job time to drain (or restart the backend)
   before retrying.** The message now says so.
-
-The generation budget also **scales with the length of the text** (the floor is
-`OMNIVOICE_GENERATE_TIMEOUT_S`, plus 1 second per 40 characters past the first
-1200), and every path uses it — the streaming preview the UI tries first, batch
-dubbing, `/v1/audio/speech`, and dub/archetype previews included. Long inputs
-should not need the env var at all.
 
 **Scripting the API?** `/v1/audio/speech` now tells you about pressure instead
 of going quiet: a **429** with a `Retry-After` header means the request was
@@ -932,7 +916,7 @@ app shutdown, and automatic crash recovery also share one backend lifecycle
 owner. Overlapping start attempts wait and attach to the healthy process,
 while reset/setup/uninstall keep exclusive ownership through teardown and
 disk changes, and shutdown joins any in-progress launch before stopping it.
-They no longer launch a second backend that fails on port 3900, leave a
+They no longer launch a second backend that fails on port 5023, leave a
 misleading crash notice, delete an environment from under a starting child,
 or orphan one on exit. Quitting also interrupts a first-run `uv` install
 instead of waiting for a long download to finish. Unix builds give backend
@@ -1322,7 +1306,7 @@ the message:
   blocked executable. Add VoiceStudio's runtime folder to your antivirus
   exclusions (Windows Security → Virus & threat protection → Manage settings →
   Exclusions) and make sure it is not inside OneDrive, then retry.
-- **`Backend did not answer on port 3900 within N s`** — the wait for the
+- **`Backend did not answer on port 5023 within N s`** — the wait for the
   backend ran out. The budget (`OMNIVOICE_STARTUP_BUDGET_S`) now starts when the
   backend process is spawned, not when the launch began, defaults to 300 s (600 s
   on a machine with four or fewer cores or 8 GB of RAM or less, where a PC

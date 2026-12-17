@@ -47,7 +47,15 @@ def create(job_id: str, *, type: str, project_id: Optional[str] = None, meta: Op
 
 
 def mark_running(job_id: str) -> None:
-    _update_status(job_id, "running")
+    now = time.time()
+    with db_conn() as conn:
+        # COALESCE: a retried job keeps the first run's start time so the UI's
+        # elapsed clock never resets underneath a reconnecting client.
+        conn.execute(
+            "UPDATE jobs SET status='running', updated_at=?, "
+            "started_at=COALESCE(started_at, ?) WHERE id=?",
+            (now, now, job_id),
+        )
 
 
 def mark_done(job_id: str) -> None:

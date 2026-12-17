@@ -43,7 +43,11 @@ def mm(monkeypatch):
     monkeypatch.setattr(mod, "MODEL_LOAD_EXTRA_TIMEOUT_S", 2.0)
     monkeypatch.setattr(mod, "MODEL_LOAD_HEARTBEAT_GRACE_S", 0.5)
     mod._MODEL_LOAD_ACTIVITY.clear()
+    # These tests abandon wedged jobs the pool fixture never waits for
+    # (shutdown(wait=False)); the retry-drain gate must not see them.
+    mod._ABANDONED_DRAINS.clear()
     yield mod
+    mod._ABANDONED_DRAINS.clear()
     mod._MODEL_LOAD_ACTIVITY.clear()
 
 

@@ -6,7 +6,7 @@ Two browser behaviours turn that trust into a hole unless the server checks
 for them on every request, whatever the auth configuration:
 
 * **Cross-site requests.** Any page can send a form POST, a ``no-cors`` fetch
-  or a WebSocket handshake to ``http://127.0.0.1:3900``. CORS only hides the
+  or a WebSocket handshake to ``http://127.0.0.1:5023``. CORS only hides the
   response; the request still runs. Browsers label such requests with an
   ``Origin`` header and, for navigations and subresources, with
   ``Sec-Fetch-Site``. State-changing requests and WebSocket handshakes that

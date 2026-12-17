@@ -212,6 +212,41 @@ def _lease_render(method):
     return render
 
 
+def missing_reference_message(backend_cls) -> str:
+    """Why an engine that has no voice of its own can't render without a clip."""
+    name = getattr(backend_cls, "display_name", None) or getattr(
+        backend_cls, "id", "This engine"
+    )
+    return (
+        f"{name} can only clone a voice: it has no preset voices and can't "
+        "design one from a description. Select a voice profile whose reference "
+        "clip is still present, upload a reference clip, or switch to an engine "
+        "that supports voice design (for example OmniVoice)."
+    )
+
+
+def _require_reference(method):
+    """Refuse an engine that only clones a render without a reference clip.
+
+    IndexTTS 2.5, M5-TTS, Confucius4 and GPT-SoVITS have no voice of their own,
+    so a request without ``ref_audio`` used to die inside the engine — after a
+    model load, and once per chapter in an audiobook — with a vendor-shaped
+    error naming an argument the user never sees. The requirement is declared
+    by ``requires_ref_audio``; enforcing it here covers every render caller
+    (/generate, /v1/audio/speech, dub, batch, audiobook, the task queue) at the
+    same boundary that owns rendering lifetime.
+    """
+    @functools.wraps(method)
+    def generate(instance, *args, **kwargs):
+        if (
+            getattr(type(instance), "requires_ref_audio", False)
+            and not kwargs.get("ref_audio")
+        ):
+            raise TTSInputError(missing_reference_message(type(instance)))
+        return method(instance, *args, **kwargs)
+    return generate
+
+
 class TTSBackend(ABC):
     """Every TTS engine exposes the same surface, regardless of vendor."""
 
@@ -221,6 +256,8 @@ class TTSBackend(ABC):
         for name in ("generate", "generate_batch", "_ensure_loaded"):
             method = cls.__dict__.get(name)
             if method is not None:
+                if name == "generate":
+                    method = _require_reference(method)
                 setattr(cls, name, _lease_render(method))
 
     #: Unique id for config + UI (e.g. "omnivoice", "voxcpm2").
@@ -278,7 +315,7 @@ class TTSBackend(ABC):
 
         Every adapter lazily loads inside ``generate()`` via a private
         ``_ensure_loaded()`` — which meant a cold first call spent its whole
-        ``OMNIVOICE_GENERATE_TIMEOUT_S`` window (default 300s) downloading /
+        execution window downloading /
         loading weights and got killed with a misleading "too heavy for the
         available compute" error (measured in the wild on a fresh install:
         multi-GB checkpoint download, 0% GPU util, #1014). Routes call this
@@ -436,6 +473,14 @@ class TTSBackend(ABC):
     #: (issue #312 class) before committing to a job that needs it, instead
     #: of silently falling back to OmniVoice or mis-cloning per segment.
     supports_cloning: bool = True
+
+    #: True when the engine cannot synthesize ANYTHING without a reference
+    #: clip: no preset voices of its own, and no text-driven voice design
+    #: (IndexTTS 2.5, M5-TTS, Confucius4, GPT-SoVITS api_v2). Callers use it to
+    #: refuse with an actionable message before a model load or a whole
+    #: audiobook render, instead of failing per chapter inside the engine.
+    #: ``TTSBackend.generate`` enforces it for every render caller.
+    requires_ref_audio: bool = False
 
     #: Longest stretch of a reference clip this engine actually conditions on,
     #: in seconds, and how it chooses that stretch from a longer clip:
@@ -1180,6 +1225,11 @@ def _omnivoice_installed_passage(ref_audio: str) -> Optional[tuple[str, str]]:
         _remember_passage(ref_audio, _NO_PASSAGE, "")
         return None
     _remember_passage(ref_audio, best_index, best_text)
+    # The surviving window wav is one-shot: its owner deletes it after the
+    # model call, and the job-scoped registry is the backstop when an error
+    # path skips that delete (#req: task temp data never outlives the task).
+    from services.model_manager import register_job_temp
+    register_job_temp(best_path)
     return best_path, best_text
 
 
@@ -1211,6 +1261,10 @@ def _materialize_window(ref_audio: str, index: int) -> Optional[str]:
         except OSError:
             pass
         return None
+    # One-shot window wav: the caller deletes it after the model call; the
+    # job-scoped registry is the backstop when that delete is skipped (#req).
+    from services.model_manager import register_job_temp
+    register_job_temp(path)
     return path
 
 
@@ -3020,6 +3074,7 @@ class GPTSoVITSBackend(TTSBackend):
     id = "gpt-sovits"
     display_name = "GPT-SoVITS (5 langs, zero-shot, RTF 0.014, MIT)"
     supports_voice_design = False  # api_v2 needs a reference clip for every request
+    requires_ref_audio = True
     # Server-side; whichever device GPT-SoVITS itself uses (CUDA preferred).
     gpu_compat = ("cuda", "cpu")
 
@@ -3340,6 +3395,14 @@ _LAZY_REGISTRY: dict[str, tuple[str, str]] = {
     # same import-cycle reason as the entries above (engines.audiocpp
     # imports services.tts_backend for TTSBackend).
     "audiocpp": ("engines.audiocpp", "AudioCPPBackend"),
+    # Gradium Phonon (absorbed from AbsorbedFunc/phonon-godot-TTS): the Rust
+    # ``ptts`` runtime via its Python wheel. Lazy so the engine picker does not
+    # import numpy/torch-adjacent deps until the row is inspected.
+    "phonon": ("engines.phonon", "PhononBackend"),
+    # M5-TTS (ASLP-lab, absorbed from AbsorbedFunc/M5-TTS): 50M LM TTS with
+    # zero-shot cloning, running in-process through the absorbed m5_infer API.
+    # Lazy so the engine picker does not import the LM runtime until needed.
+    "m5-tts": ("engines.m5_tts", "M5TTSBackend"),
 }
 
 
@@ -3445,6 +3508,8 @@ _INSTALL_HINTS: dict[str, str] = {
     "dots-tts":      "git clone rednote-hilab/dots.tts + set OMNIVOICE_DOTS_TTS_DIR  (own venv, transformers==4.57; 2B, ~9 GB weights; CUDA/CPU, Linux/macOS only — no Windows; Apache-2.0)",
     "confucius4-tts":"git clone netease-youdao/Confucius4-TTS + set OMNIVOICE_CONFUCIUS4_TTS_DIR  (own Python 3.10 venv; 14-lang cross-lingual zero-shot clone; ~5 GB weights auto-download; CUDA/ROCm/XPU/NPU/CPU, no MPS; Apache-2.0)",
     "audiocpp":     "download the matching audio.cpp v0.7.4 prebuilt + set OMNIVOICE_AUDIOCPP_BIN, then explicitly install Breeze-TTS-2 in Model Catalogue → Models  (native CPU/Vulkan/CUDA/Metal GGUF server, no Python; en+zh clone+design; ~4.73 GiB; weights research/non-commercial only)",
+    "phonon":       "uv pip install ptts  (Gradium Phonon on-device runtime, CPU, 24 kHz; then download gradium/phonon-31m-en into weights/phonon-31m-en — VoiceStudio never fetches weights)",
+    "m5-tts":       "uv pip install qwen-tts==0.0.3 transformers==4.57.3 accelerate soundfile  (ASLP M5-TTS, 50M LM zero-shot clone, 24 kHz; weights + codec are bundled under AbsorbedFunc/M5-TTS — VoiceStudio never fetches weights)",
 }
 
 
@@ -3492,6 +3557,8 @@ _ENGINE_DOCS: dict[str, str] = {
     "supertonic3":          "docs/engines/supertonic3.md",
     "pockettts":            "docs/engines/pockettts.md",
     "audiocpp":             "docs/engines/audio-cpp.md",
+    "phonon":               "docs/engines/phonon.md",
+    "m5-tts":               "docs/engines/m5-tts.md",
 }
 
 

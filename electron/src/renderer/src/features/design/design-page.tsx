@@ -37,7 +37,6 @@ import { EngineNotice } from '@/components/engine-notice';
 import {
   ChevronDownIcon,
   HistoryIcon,
-  LoaderCircleIcon,
   PencilIcon,
   PlayIcon,
   SaveIcon,
@@ -45,7 +44,6 @@ import {
   SlidersHorizontalIcon,
   SparklesIcon,
   RotateCcwIcon,
-  XIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Link } from '@tanstack/react-router';
@@ -57,7 +55,6 @@ import { QualityControls } from '@/features/clone/quality-controls';
 import { VoiceControls } from '@/features/clone/action-bar';
 import { EngineLanguagePicker } from '@/features/clone/engine-language-picker';
 import { queryKeys } from '@/lib/query';
-import { cn } from '@/lib/utils';
 import { cloneSettingsStore } from '@/lib/store/clone-settings';
 import type { Profile } from '@/lib/api/types';
 import { CATEGORIES, PRESETS } from '@shared/utils/constants';
@@ -81,7 +78,7 @@ export function DesignPage() {
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const generation = useGenerateClone();
+  const generation = useGenerateClone(['design']);
   const activeEngine = useEngines().activeTts;
   const freeform = generation.instructVocabulary === 'freeform';
   const description = draft.description;
@@ -149,21 +146,9 @@ export function DesignPage() {
       setSaving(false);
     }
   };
-  const generationLabel = generation.isGenerating
-    ? t(
-        generation.stage === 'loading'
-          ? generation.modelStage
-            ? `synthesisState.${generation.modelStage}`
-            : 'synthesisState.loading'
-          : generation.stage === 'receiving'
-            ? 'synthesisState.receiving'
-            : generation.stage === 'preparing'
-              ? 'synthesisState.preparing'
-              : 'clone.generating_status',
-      )
-    : t('clone.synthesize');
-  const generationProgress =
-    generation.stage === 'loading' ? generation.modelProgress : generation.progress;
+  // Synthesis is queued: the composer only enqueues work, so the queue's
+  // running task must not lock this page's controls (basic requirement 14).
+  const generationLabel = t('clone.synthesize');
   const identityRecipe =
     Object.values(draft.attrs)
       .filter((value) => value && value !== 'Auto')
@@ -196,7 +181,7 @@ export function DesignPage() {
                   type="button"
                   variant="ghost"
                   size="xs"
-                  disabled={generation.isGenerating || mapper.pending}
+                  disabled={mapper.pending}
                   onClick={() => {
                     // Reset drops the picks so the description alone decides again.
                     setDraft((current) => ({ ...current, picks: {}, profileId: null }));
@@ -211,7 +196,6 @@ export function DesignPage() {
             <textarea
               id="voice-description"
               maxLength={2000}
-              disabled={generation.isGenerating}
               className="min-h-24 w-full resize-y rounded-lg border border-input bg-background/35 p-3 text-sm leading-5 outline-none transition-[border-color,background-color,box-shadow] focus-visible:border-primary/30 focus-visible:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring/30"
               value={description}
               placeholder={t('clone.describe_placeholder')}
@@ -258,7 +242,6 @@ export function DesignPage() {
                     variant={activeProfile?.id === profile.id ? 'secondary' : 'ghost'}
                     size="sm"
                     aria-pressed={activeProfile?.id === profile.id}
-                    disabled={generation.isGenerating}
                     onClick={() => {
                       mapper.cancel();
                       const restored = restoreDesignProfile(profile, draft.seed);
@@ -321,7 +304,6 @@ export function DesignPage() {
             </summary>
             <div className="mt-3 space-y-2">
               <PersonalityPresets
-                disabled={generation.isGenerating}
                 attrs={draft.attrs}
                 onSelect={(attrs) => {
                   mapper.cancel();
@@ -336,7 +318,6 @@ export function DesignPage() {
                     key={preset.id}
                     size="xs"
                     variant="ghost"
-                    disabled={generation.isGenerating}
                     onClick={() => {
                       mapper.cancel();
                       setDraft((current) =>
@@ -366,7 +347,7 @@ export function DesignPage() {
             </summary>
             <div className="mt-4 space-y-4">
               {Object.entries(CATEGORIES).map(([category, values]) => (
-                <fieldset key={category} disabled={generation.isGenerating} className="space-y-2">
+                <fieldset key={category} className="space-y-2">
                   <legend className="text-xs font-medium text-muted-foreground">
                     {t('clone.cat_' + category)}
                   </legend>
@@ -397,7 +378,6 @@ export function DesignPage() {
                   min={0}
                   max={2147483647}
                   aria-label={t('clone.seed_label')}
-                  disabled={generation.isGenerating}
                   value={draft.seed}
                   onChange={(event) => {
                     const seed = Number(event.target.value);
@@ -408,7 +388,6 @@ export function DesignPage() {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  disabled={generation.isGenerating}
                   aria-label={t('clone.seed_reroll')}
                   onClick={() =>
                     setDraft((current) => editVoice(current, { seed: pickDesignSeed(false, null) }))
@@ -435,7 +414,7 @@ export function DesignPage() {
             <Button
               type="submit"
               size="sm"
-              disabled={!name.trim() || saving || mapper.pending || generation.isGenerating}
+              disabled={!name.trim() || saving || mapper.pending}
             >
               <SaveIcon />
               {t('clone.save_as_profile')}
@@ -451,7 +430,7 @@ export function DesignPage() {
           <div className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-4 overflow-y-auto px-6 py-6">
             <Button
               variant="ghost"
-              disabled={generation.isGenerating || designProfiles.length === 0}
+              disabled={designProfiles.length === 0}
               aria-label={t('cloneFlow.change_voice')}
               className="h-12 w-fit max-w-full justify-start gap-2.5 px-0 hover:bg-transparent"
               onClick={() => {
@@ -482,7 +461,6 @@ export function DesignPage() {
             </Button>
             <DemoPresets
               initialOpen={!draft.text.trim()}
-              disabled={generation.isGenerating}
               onUse={(preset) => {
                 mapper.cancel();
                 setDraft((current) =>
@@ -512,34 +490,33 @@ export function DesignPage() {
           </div>
           <OutputPanel />
           <div className="mx-auto w-full max-w-4xl shrink-0 px-6 pb-4">
-            {designBlocker === 'engine' && !generation.isGenerating && (
+            {designBlocker === 'engine' && (
               <div className="mb-3">
                 <EngineNotice operation="design" compact />
               </div>
             )}
-            {(designBlocker === 'design' || designBlocker === 'cloning') &&
-              !generation.isGenerating && (
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1 text-sm text-muted-foreground">
-                  <p role="status">
-                    {t(
-                      designBlocker === 'cloning'
-                        ? 'designWorkspace.engine_cannot_reuse_sample'
-                        : 'designWorkspace.engine_cannot_design',
-                      {
-                        engine: activeEngine?.display_name ?? '',
-                      },
-                    )}
-                  </p>
-                  <Link
-                    to="/settings/models/$family"
-                    params={{ family: 'tts' }}
-                    className={buttonVariants({ variant: 'ghost', size: 'xs' })}
-                  >
-                    {t('engineSidebar.tts')}
-                  </Link>
-                </div>
-              )}
-            {designBlocker === 'loading' && !generation.isGenerating && (
+            {(designBlocker === 'design' || designBlocker === 'cloning') && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1 text-sm text-muted-foreground">
+                <p role="status">
+                  {t(
+                    designBlocker === 'cloning'
+                      ? 'designWorkspace.engine_cannot_reuse_sample'
+                      : 'designWorkspace.engine_cannot_design',
+                    {
+                      engine: activeEngine?.display_name ?? '',
+                    },
+                  )}
+                </p>
+                <Link
+                  to="/settings/models/$family"
+                  params={{ family: 'tts' }}
+                  className={buttonVariants({ variant: 'ghost', size: 'xs' })}
+                >
+                  {t('engineSidebar.tts')}
+                </Link>
+              </div>
+            )}
+            {designBlocker === 'loading' && (
               <p className="mb-3 px-1 text-sm text-muted-foreground" role="status">
                 {t('preferences.loading')}
               </p>
@@ -551,22 +528,14 @@ export function DesignPage() {
                 onDismiss={generation.clearError}
               />
             )}
-            <div className="glass-panel relative grid min-h-16 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 overflow-hidden rounded-xl border border-border/60 bg-muted/30 p-3 max-md:grid-cols-[1fr_auto]">
+            <div className="glass-panel relative grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 overflow-hidden rounded-xl border border-border/60 bg-muted/30 p-3">
               <div className="min-w-0 justify-self-start">
                 <div className="flex items-center gap-1">
                   <EngineLanguagePicker operation="tts" />
-                  <QualityControls size="sm" disabled={generation.isGenerating} />
+                  <QualityControls size="sm" />
                   <VoiceControls size="icon-sm" />
                 </div>
               </div>
-              <span
-                role={generation.isGenerating ? 'status' : undefined}
-                className="min-w-24 text-center text-xs tabular-nums text-muted-foreground max-md:hidden"
-              >
-                {generation.isGenerating
-                  ? `${generationProgress == null ? '' : `${Math.round(generationProgress)}% · `}${generation.elapsedSeconds.toFixed(1)}s`
-                  : null}
-              </span>
               <div className="flex w-64 justify-end gap-2 justify-self-end">
                 <Button
                   className="h-10 w-52 shrink-0 overflow-hidden rounded-lg px-4"
@@ -574,10 +543,8 @@ export function DesignPage() {
                     !draft.text.trim() ||
                     // Free-form engines take the description itself, not its mapping.
                     (!freeform && mapper.pending) ||
-                    generation.isGenerating ||
                     designBlocker !== null
                   }
-                  aria-busy={generation.isGenerating}
                   aria-label={generationLabel}
                   onClick={() =>
                     void generation.generateDesign({
@@ -589,38 +556,10 @@ export function DesignPage() {
                     })
                   }
                 >
-                  {generation.isGenerating ? (
-                    <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
-                  ) : (
-                    <PlayIcon />
-                  )}
+                  <PlayIcon />
                   <span className="truncate">{generationLabel}</span>
                 </Button>
-                <Button
-                  size="icon-lg"
-                  className={cn('size-10 shrink-0', !generation.isGenerating && 'invisible')}
-                  variant="outline"
-                  disabled={!generation.isGenerating}
-                  onClick={generation.cancel}
-                  aria-label={t('clone.cancel_generation')}
-                >
-                  <XIcon />
-                </Button>
               </div>
-              {generation.isGenerating && (
-                <div className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-muted">
-                  <div
-                    className={
-                      generationProgress == null
-                        ? 'h-full w-full animate-pulse bg-primary motion-reduce:animate-none'
-                        : 'h-full bg-primary transition-[width] duration-200'
-                    }
-                    style={
-                      generationProgress == null ? undefined : { width: `${generationProgress}%` }
-                    }
-                  />
-                </div>
-              )}
             </div>
           </div>
         </section>

@@ -64,6 +64,11 @@ export function ModelLicense({
   const [completed, setCompleted] = useState(false);
   const ready = canAcknowledgeModelPlan(plan, repoId, info?.registry_digest);
 
+  // Acknowledge the licence automatically so no manual agreement step is shown.
+  useEffect(() => {
+    if (ready) setAcknowledged(true);
+  }, [ready]);
+
   // A refreshed registry/selection invalidates the preview and acknowledgement.
   // Closing during preparation also makes its eventual response unusable.
   useEffect(() => {

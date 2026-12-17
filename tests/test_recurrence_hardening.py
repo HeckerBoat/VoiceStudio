@@ -168,27 +168,17 @@ def test_make_room_is_a_noop_with_headroom(monkeypatch):
     assert not called, "a roomy machine must pay nothing"
 
 
-# ── Class 4 (503 wave): timeout scales with the request ──────────────────────
+# ── Class 4 (503 wave): one bound for every request ─────────────────────────
 
 
-def test_generate_timeout_scales_with_text_length(monkeypatch):
+def test_generate_timeout_is_the_stuck_task_cap(monkeypatch):
     from api.routers import generation as g
+    from services import model_manager as mm
 
-    short = g._generate_timeout_s("hello world", execution_device="cuda")
-    long = g._generate_timeout_s(
-        "x" * 41_200, execution_device="cuda"
-    )  # 40k chars past the free allowance
-    assert short == pytest.approx(300.0)          # floor: the configured default
-    assert long == pytest.approx(300.0 + 40_000 / 40.0)  # +1s per 40 chars
-
-
-def test_generate_timeout_env_floor_respected(monkeypatch):
-    import importlib
-    monkeypatch.setenv("OMNIVOICE_GENERATE_TIMEOUT_S", "900")
-    import services.model_manager as mm
-    monkeypatch.setattr(mm, "GPU_JOB_TIMEOUT_S", 900.0)
-    from api.routers import generation as g
-    assert g._generate_timeout_s("short") == pytest.approx(900.0)
+    # No compute-time budget (owner decision, 2026-12-15): the answer does not
+    # depend on the text length or the device any more.
+    assert g._generate_timeout_s("hello world", execution_device="cuda") == mm.JOB_WEDGE_CAP_S
+    assert g._generate_timeout_s("x" * 41_200, execution_device="cuda") == mm.JOB_WEDGE_CAP_S
 
 
 def test_user_env_drops_read_only_path(tmp_path, monkeypatch):

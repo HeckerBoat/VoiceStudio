@@ -18,7 +18,7 @@
       "position": [260, 0],
       "parameters": {
         "method": "POST",
-        "url": "http://127.0.0.1:3900/v1/audio/speech",
+        "url": "http://127.0.0.1:5023/v1/audio/speech",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "{\n  \"model\": \"tts-1\",\n  \"input\": \"VoiceStudio\",\n  \"voice\": \"default\",\n  \"response_format\": \"wav\"\n}",

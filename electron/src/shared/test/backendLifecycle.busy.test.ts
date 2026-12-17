@@ -27,7 +27,7 @@ describe('backendLifecycleStage — a busy backend is still in progress (#2430)'
   });
 
   it('never carries a failure message on it', async () => {
-    stubStage('unresponsive', 'Backend is running but busy on port 3900.');
+    stubStage('unresponsive', 'Backend is running but busy on port 5023.');
     expect(await backendLifecycleStage()).toEqual({ stage: 'starting', message: null });
   });
 

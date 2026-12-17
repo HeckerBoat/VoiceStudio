@@ -53,7 +53,7 @@ describe('short-lived admin session client', () => {
     expect(isSameOriginApi('https://voice.test:444', sameOriginWindow)).toBe(false);
     expect(isSameOriginApi('http://voice.test', sameOriginWindow)).toBe(false);
     expect(isSameOriginApi('https://voice.test.evil.test', sameOriginWindow)).toBe(false);
-    expect(isSameOriginApi('http://127.0.0.1:3900', crossOriginWindow)).toBe(false);
+    expect(isSameOriginApi('http://127.0.0.1:5023', crossOriginWindow)).toBe(false);
   });
 
   it('exchanges a same-origin master for an HttpOnly cookie without persisting any token', async () => {
@@ -93,7 +93,7 @@ describe('short-lived admin session client', () => {
 
     await expect(
       exchangeApiKey(MASTER, {
-        apiBase: 'https://gpu.test:3900/',
+        apiBase: 'https://gpu.test:5023/',
         fetchImpl,
         windowLike: crossOriginWindow,
         now: () => NOW_SECONDS * 1000,
@@ -102,20 +102,20 @@ describe('short-lived admin session client', () => {
 
     const persisted = localStorage.getItem(ADMIN_SESSION_STORAGE_KEY) ?? '';
     expect(persisted).toContain(SESSION);
-    expect(persisted).toContain('https://gpu.test:3900');
+    expect(persisted).toContain('https://gpu.test:5023');
     expect(persisted).not.toContain(MASTER);
     expect(localStorage.getItem(LEGACY_API_KEY_STORAGE_KEY)).toBeNull();
-    expect(getAdminSession('https://gpu.test:3900', { now: () => NOW_SECONDS * 1000 })).toEqual({
+    expect(getAdminSession('https://gpu.test:5023', { now: () => NOW_SECONDS * 1000 })).toEqual({
       token: SESSION,
       expiresAt: NOW_SECONDS + 3600,
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
     });
 
     sessionStorage.clear();
-    expect(getAdminSession('https://gpu.test:3900', { now: () => NOW_SECONDS * 1000 })).toEqual({
+    expect(getAdminSession('https://gpu.test:5023', { now: () => NOW_SECONDS * 1000 })).toEqual({
       token: SESSION,
       expiresAt: NOW_SECONDS + 3600,
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
     });
   });
 
@@ -130,17 +130,17 @@ describe('short-lived admin session client', () => {
 
     await expect(
       exchangeApiKey(MASTER, {
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
         fetchImpl,
         windowLike: crossOriginWindow,
         now: () => NOW_SECONDS * 1000,
       }),
     ).resolves.toEqual({ transport: 'bearer', expiresAt: NOW_SECONDS + 3600 });
 
-    expect(getAdminSession('https://gpu.test:3900', { now: () => NOW_SECONDS * 1000 })).toEqual({
+    expect(getAdminSession('https://gpu.test:5023', { now: () => NOW_SECONDS * 1000 })).toEqual({
       token: SESSION,
       expiresAt: NOW_SECONDS + 3600,
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
     });
   });
 
@@ -155,7 +155,7 @@ describe('short-lived admin session client', () => {
     );
 
     const pending = exchangeApiKey(MASTER, {
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
       fetchImpl,
       windowLike: crossOriginWindow,
       now: () => NOW_SECONDS * 1000,
@@ -174,7 +174,7 @@ describe('short-lived admin session client', () => {
     const fetchImpl = vi.fn().mockResolvedValue(response({ detail: reflected }, 401));
 
     const error = await exchangeApiKey(MASTER, {
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
       fetchImpl,
       windowLike: crossOriginWindow,
       now: () => NOW_SECONDS * 1000,
@@ -194,14 +194,14 @@ describe('short-lived admin session client', () => {
     const existing = {
       token: `${SESSION}-existing`,
       expiresAt: NOW_SECONDS + 1800,
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
     };
     localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(existing));
     const fetchImpl = vi.fn().mockResolvedValue(response(null, 401));
 
     await expect(
       exchangeApiKey(MASTER, {
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
         fetchImpl,
         windowLike: crossOriginWindow,
         now: () => NOW_SECONDS * 1000,
@@ -227,7 +227,7 @@ describe('short-lived admin session client', () => {
     const newer = {
       token: `${SESSION}-newer`,
       expiresAt: NOW_SECONDS + 1800,
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
     };
     localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(newer));
 
@@ -246,7 +246,7 @@ describe('short-lived admin session client', () => {
         }),
     );
     const older = exchangeApiKey(MASTER, {
-      apiBase: 'https://old-gpu.test:3900',
+      apiBase: 'https://old-gpu.test:5023',
       fetchImpl: olderFetch,
       windowLike: crossOriginWindow,
       now: () => NOW_SECONDS * 1000,
@@ -256,7 +256,7 @@ describe('short-lived admin session client', () => {
 
     await expect(
       exchangeApiKey(MASTER, {
-        apiBase: 'https://new-gpu.test:3900',
+        apiBase: 'https://new-gpu.test:5023',
         fetchImpl: vi
           .fn()
           .mockResolvedValue(response({ token: newerToken, expires_at: NOW_SECONDS + 3600 })),
@@ -267,10 +267,10 @@ describe('short-lived admin session client', () => {
 
     resolveOlder(response({ token: SESSION, expires_at: NOW_SECONDS + 3600 }));
     expect(await observedOlder).toBeInstanceOf(AuthSessionError);
-    expect(getAdminSession('https://new-gpu.test:3900', { now: () => NOW_SECONDS * 1000 })).toEqual({
+    expect(getAdminSession('https://new-gpu.test:5023', { now: () => NOW_SECONDS * 1000 })).toEqual({
       token: newerToken,
       expiresAt: NOW_SECONDS + 3600,
-      apiBase: 'https://new-gpu.test:3900',
+      apiBase: 'https://new-gpu.test:5023',
     });
   });
 
@@ -281,13 +281,13 @@ describe('short-lived admin session client', () => {
       JSON.stringify({
         token: expiringToken,
         expiresAt: NOW_SECONDS + 1,
-        apiBase: 'https://old-gpu.test:3900',
+        apiBase: 'https://old-gpu.test:5023',
       }),
     );
     let currentTime = NOW_SECONDS * 1000;
     let resolveFetch: (value: Response) => void = () => {};
     const pending = exchangeApiKey(MASTER, {
-      apiBase: 'https://new-gpu.test:3900',
+      apiBase: 'https://new-gpu.test:5023',
       fetchImpl: vi.fn(
         () =>
           new Promise<Response>((resolve) => {
@@ -300,7 +300,7 @@ describe('short-lived admin session client', () => {
 
     currentTime += 2000;
     expect(
-      getAdminSession('https://old-gpu.test:3900', {
+      getAdminSession('https://old-gpu.test:5023', {
         now: () => currentTime,
       }),
     ).toBeNull();
@@ -310,10 +310,10 @@ describe('short-lived admin session client', () => {
       transport: 'bearer',
       expiresAt: NOW_SECONDS + 3600,
     });
-    expect(getAdminSession('https://new-gpu.test:3900', { now: () => currentTime })).toEqual({
+    expect(getAdminSession('https://new-gpu.test:5023', { now: () => currentTime })).toEqual({
       token: SESSION,
       expiresAt: NOW_SECONDS + 3600,
-      apiBase: 'https://new-gpu.test:3900',
+      apiBase: 'https://new-gpu.test:5023',
     });
   });
 
@@ -323,13 +323,13 @@ describe('short-lived admin session client', () => {
       JSON.stringify({
         token: `ovs_admin_session_${'E'.repeat(43)}`,
         expiresAt: NOW_SECONDS + 1,
-        apiBase: 'https://old-gpu.test:3900',
+        apiBase: 'https://old-gpu.test:5023',
       }),
     );
     let currentTime = NOW_SECONDS * 1000;
     let resolveFetch: (value: Response) => void = () => {};
     const pending = exchangeApiKey(MASTER, {
-      apiBase: 'https://new-gpu.test:3900',
+      apiBase: 'https://new-gpu.test:5023',
       fetchImpl: vi.fn(
         () =>
           new Promise<Response>((resolve) => {
@@ -343,7 +343,7 @@ describe('short-lived admin session client', () => {
 
     currentTime += 2000;
     await expect(
-      revokeAdminSession('https://old-gpu.test:3900', {
+      revokeAdminSession('https://old-gpu.test:5023', {
         fetchImpl: vi.fn(),
         now: () => currentTime,
       }),
@@ -367,7 +367,7 @@ describe('short-lived admin session client', () => {
     );
 
     const pending = exchangeApiKey(MASTER, {
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
       fetchImpl: fetchImpl as typeof fetch,
       windowLike: crossOriginWindow,
       timeoutMs: 25,
@@ -394,7 +394,7 @@ describe('short-lived admin session client', () => {
 
     await expect(
       exchangeApiKey(MASTER, {
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
         fetchImpl,
         windowLike: crossOriginWindow,
         now: () => NOW_SECONDS * 1000,
@@ -416,7 +416,7 @@ describe('short-lived admin session client', () => {
 
       await expect(
         exchangeApiKey(MASTER, {
-          apiBase: 'https://gpu.test:3900',
+          apiBase: 'https://gpu.test:5023',
           fetchImpl,
           windowLike: crossOriginWindow,
           now: () => NOW_SECONDS * 1000,
@@ -436,7 +436,7 @@ describe('short-lived admin session client', () => {
 
     await expect(
       exchangeApiKey(MASTER, {
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
         fetchImpl,
         windowLike: crossOriginWindow,
         now: () => NOW_SECONDS * 1000,
@@ -484,7 +484,7 @@ describe('short-lived admin session client', () => {
       JSON.stringify({
         token: SESSION,
         expiresAt: NOW_SECONDS + 3600,
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
       }),
     );
     const fetchImpl = vi
@@ -493,14 +493,14 @@ describe('short-lived admin session client', () => {
 
     await expect(
       requestWebSocketTicket('/ws/transcribe?model=live', {
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
         fetchImpl,
         now: () => NOW_SECONDS * 1000,
       }),
     ).resolves.toBe(TICKET);
 
     expect(fetchImpl).toHaveBeenCalledWith(
-      'https://gpu.test:3900/api/auth/ws-ticket',
+      'https://gpu.test:5023/api/auth/ws-ticket',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: `Bearer ${SESSION}` }),
@@ -516,7 +516,7 @@ describe('short-lived admin session client', () => {
       JSON.stringify({
         token: SESSION,
         expiresAt: NOW_SECONDS + 3600,
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
       }),
     );
     const fetchImpl = vi
@@ -525,7 +525,7 @@ describe('short-lived admin session client', () => {
 
     await expect(
       requestWebSocketTicket('/ws/events', {
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
         fetchImpl,
         now: () => NOW_SECONDS * 1000,
       }),
@@ -538,7 +538,7 @@ describe('short-lived admin session client', () => {
       JSON.stringify({
         token: SESSION,
         expiresAt: NOW_SECONDS + 3600,
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
       }),
     );
     const fetchImpl = vi
@@ -546,12 +546,12 @@ describe('short-lived admin session client', () => {
       .mockResolvedValue(response({ ticket: TICKET, expires_at: NOW_SECONDS + 30 }));
 
     const url = await authenticatedWsUrl('/ws/transcribe?model=live&api_key=legacy', {
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
       fetchImpl,
       now: () => NOW_SECONDS * 1000,
     });
 
-    expect(url).toBe(`wss://gpu.test:3900/ws/transcribe?model=live&ws_ticket=${TICKET}`);
+    expect(url).toBe(`wss://gpu.test:5023/ws/transcribe?model=live&ws_ticket=${TICKET}`);
     expect(url).not.toContain(SESSION);
     expect(url).not.toContain(MASTER);
     expect(url).not.toContain('api_key');
@@ -598,7 +598,7 @@ describe('short-lived admin session client', () => {
       JSON.stringify({
         token: SESSION,
         expiresAt: NOW_SECONDS + 3600,
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
       }),
     );
     const secondTicket = `ovs_ws_ticket_${'C'.repeat(43)}`;
@@ -608,12 +608,12 @@ describe('short-lived admin session client', () => {
       .mockResolvedValueOnce(response({ ticket: secondTicket, expires_at: NOW_SECONDS + 30 }));
 
     const first = await authenticatedWsUrl('/ws/events', {
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
       fetchImpl,
       now: () => NOW_SECONDS * 1000,
     });
     const second = await authenticatedWsUrl('/ws/events', {
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
       fetchImpl,
       now: () => NOW_SECONDS * 1000,
     });
@@ -627,10 +627,10 @@ describe('short-lived admin session client', () => {
     const fetchImpl = vi.fn();
     await expect(
       authenticatedWsUrl('/ws/events?api_key=must-be-removed', {
-        apiBase: 'http://127.0.0.1:3900',
+        apiBase: 'http://127.0.0.1:5023',
         fetchImpl,
       }),
-    ).resolves.toBe('ws://127.0.0.1:3900/ws/events');
+    ).resolves.toBe('ws://127.0.0.1:5023/ws/events');
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -640,21 +640,21 @@ describe('short-lived admin session client', () => {
       JSON.stringify({
         token: SESSION,
         expiresAt: NOW_SECONDS + 3600,
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
       }),
     );
     const windowLike = { ...crossOriginWindow, dispatchEvent: vi.fn() };
 
     await expect(
       requestWebSocketTicket('/ws/events', {
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
         fetchImpl: vi.fn().mockResolvedValue(response({ detail: 'expired' }, 401)),
         windowLike,
         now: () => NOW_SECONDS * 1000,
       }),
     ).rejects.toBeInstanceOf(AuthSessionError);
 
-    expect(getAdminSession('https://gpu.test:3900', { now: () => NOW_SECONDS * 1000 })).toBeNull();
+    expect(getAdminSession('https://gpu.test:5023', { now: () => NOW_SECONDS * 1000 })).toBeNull();
     expect(windowLike.dispatchEvent).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'ov:auth-required' }),
     );
@@ -667,14 +667,14 @@ describe('short-lived admin session client', () => {
       JSON.stringify({
         token: SESSION,
         expiresAt: NOW_SECONDS + 3600,
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
       }),
     );
     let resolveFetch: (response: Response) => void = () => {};
     const fetchImpl = vi.fn(() => new Promise<Response>((resolve) => (resolveFetch = resolve)));
     const windowLike = { ...crossOriginWindow, dispatchEvent: vi.fn() };
     const pending = requestWebSocketTicket('/ws/events', {
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
       fetchImpl,
       windowLike,
       now: () => NOW_SECONDS * 1000,
@@ -685,13 +685,13 @@ describe('short-lived admin session client', () => {
       JSON.stringify({
         token: replacement,
         expiresAt: NOW_SECONDS + 3600,
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
       }),
     );
     resolveFetch(response({ detail: 'expired' }, 401));
     await expect(pending).rejects.toBeInstanceOf(AuthSessionError);
 
-    expect(getAdminSession('https://gpu.test:3900', { now: () => NOW_SECONDS * 1000 })?.token).toBe(
+    expect(getAdminSession('https://gpu.test:5023', { now: () => NOW_SECONDS * 1000 })?.token).toBe(
       replacement,
     );
     expect(windowLike.dispatchEvent).not.toHaveBeenCalled();
@@ -712,20 +712,20 @@ describe('short-lived admin session client', () => {
       JSON.stringify({
         token: SESSION,
         expiresAt: NOW_SECONDS + 3600,
-        apiBase: 'https://gpu.test:3900',
+        apiBase: 'https://gpu.test:5023',
       }),
     );
     let resolveFetch: (response: Response) => void = () => {};
     const fetchImpl = vi.fn(() => new Promise<Response>((resolve) => (resolveFetch = resolve)));
 
-    const pending = revokeAdminSession('https://gpu.test:3900', {
+    const pending = revokeAdminSession('https://gpu.test:5023', {
       fetchImpl,
       now: () => NOW_SECONDS * 1000,
     });
 
     expect(localStorage.getItem(ADMIN_SESSION_STORAGE_KEY)).toBeNull();
     expect(fetchImpl).toHaveBeenCalledWith(
-      'https://gpu.test:3900/api/auth/session',
+      'https://gpu.test:5023/api/auth/session',
       expect.objectContaining({
         method: 'DELETE',
         headers: expect.objectContaining({ Authorization: `Bearer ${SESSION}` }),
@@ -740,12 +740,12 @@ describe('short-lived admin session client', () => {
     const original = JSON.stringify({
       token: SESSION,
       expiresAt: NOW_SECONDS + 3600,
-      apiBase: 'https://gpu.test:3900',
+      apiBase: 'https://gpu.test:5023',
     });
     const replacement = JSON.stringify({
       token: `${SESSION.slice(0, -1)}B`,
       expiresAt: NOW_SECONDS + 3600,
-      apiBase: 'https://backup.test:3900',
+      apiBase: 'https://backup.test:5023',
     });
     let current: string | null = original;
     const storage = {
@@ -763,7 +763,7 @@ describe('short-lived admin session client', () => {
     };
 
     await expect(
-      revokeAdminSession('https://gpu.test:3900', {
+      revokeAdminSession('https://gpu.test:5023', {
         fetchImpl: vi.fn().mockResolvedValue(response(null, 204)),
         storage,
         now: () => NOW_SECONDS * 1000,

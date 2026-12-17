@@ -22,7 +22,7 @@ export const doubleClickMaximize = () => {
 
 // ── File → media URL ──────────────────────────────────────────────────
 // _PREVIEW_API is now sourced from utils/apiBase.ts so Docker LAN users
-// (issue #80) get window.location.hostname:3900 instead of localhost:3900.
+// (issue #80) get window.location.hostname:5023 instead of localhost:5023.
 
 /**
  * Convert a File object to a media-safe URL.

@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // (.m4b / AAC) and a blob: URL won't play in an <audio> element. The fallback
 // must upload to /preview/upload and play the returned HTTP URL — NOT a blob:.
 vi.mock('../utils/apiBase', () => ({
-  API_BASE: 'http://127.0.0.1:3900',
+  API_BASE: 'http://127.0.0.1:5023',
   isTauriContext: () => true,
 }));
 vi.mock('../utils/playback', () => ({
@@ -55,11 +55,11 @@ describe('playBlobAudio fallback (#653 — long-form m4b on Tauri/WebView2)', ()
     // Uploaded to the preview endpoint…
     expect(global.fetch).toHaveBeenCalledTimes(1);
     const [calledUrl, opts] = global.fetch.mock.calls[0];
-    expect(calledUrl).toBe('http://127.0.0.1:3900/preview/upload');
+    expect(calledUrl).toBe('http://127.0.0.1:5023/preview/upload');
     expect(opts.method).toBe('POST');
 
     // …and played the HTTP URL, not a blob:.
-    expect(audioSrcs).toContain('http://127.0.0.1:3900/preview/x.wav');
+    expect(audioSrcs).toContain('http://127.0.0.1:5023/preview/x.wav');
     expect(audioSrcs.some((u) => u.startsWith('blob:'))).toBe(false);
   });
 });

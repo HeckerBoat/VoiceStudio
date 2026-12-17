@@ -370,7 +370,7 @@ describe('apiFetch 404 from a non-VoiceStudio server (#1385)', () => {
 
 describe('_parseDeepLinkCredentials', () => {
   it('reads the API key from the fragment (not the query) and scrubs it', () => {
-    const r = _parseDeepLinkCredentials('https://h:3900/#api_key=SECRET');
+    const r = _parseDeepLinkCredentials('https://h:5023/#api_key=SECRET');
     expect(r.apiKey).toBe('SECRET');
     expect(r.pin).toBeNull();
     expect(r.scrubbed).toBe(true);

@@ -1,4 +1,3 @@
-import { SupportShortcut } from '@/components/app-shell/support-shortcut';
 import { SidebarToggle } from '@/components/app-shell/sidebar-toggle';
 import { EditProfile } from './edit-profile';
 import { ProfileAvatar } from '@/components/profile-avatar';
@@ -37,7 +36,7 @@ export function ClonePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const selectedTake = useSelectedTake();
-  const { generate, isGenerating } = useGenerateClone();
+  const { generate } = useGenerateClone(['clone']);
   const demo = useCloneDemo();
   const { panel, editingProfileId } = useWorkspace();
   const setPanel = (panel: 'voice' | null) => setWorkspace({ panel });
@@ -110,9 +109,6 @@ export function ClonePage() {
       ready: hasVoice,
     };
   }, [hasVoice, selectedId, reference.file]);
-  const wasGenerating = useRef(false);
-  if (isGenerating) wasGenerating.current = true;
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -125,7 +121,7 @@ export function ClonePage() {
         return;
       }
       if (!(event.ctrlKey || event.metaKey) || event.key !== 'Enter' || event.repeat) return;
-      if (isGenerating || demo || event.defaultPrevented) return;
+      if (demo || event.defaultPrevented) return;
       if (event.target instanceof HTMLElement && event.target.closest('[role="dialog"], aside'))
         return;
       event.preventDefault();
@@ -133,7 +129,7 @@ export function ClonePage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [demo, generate, isGenerating, panel]);
+  }, [demo, generate, panel]);
 
   return (
     <div className="flex h-full min-h-0 overflow-hidden">
@@ -154,7 +150,6 @@ export function ClonePage() {
               <h1 className="truncate text-sm font-medium">{t('clone.title')}</h1>
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <SupportShortcut />
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -206,7 +201,6 @@ export function ClonePage() {
                 <div className="flex items-center justify-between gap-3">
                   <Button
                     variant="ghost"
-                    disabled={isGenerating}
                     aria-label={t('cloneFlow.change_voice')}
                     className="h-12 min-w-0 justify-start gap-2.5 px-0 hover:bg-transparent"
                     onClick={() => {
@@ -250,7 +244,7 @@ export function ClonePage() {
               </>
             )}
           </div>
-          {((!choosingVoice && !savingUpload) || isGenerating) && (
+          {!choosingVoice && !savingUpload && (
             <SynthesisDock output={<OutputPanel />}>
               <div className="mx-auto w-full max-w-4xl px-6 pb-4">
                 <div className="glass-panel composer-surface rounded-xl border border-border/60 bg-muted/30 p-2.5 shadow-[0_2px_12px_rgb(0_0_0/4%)]">
@@ -293,13 +287,6 @@ export function ClonePage() {
             <ReferencePanel transcription={transcription} />
           </WorkspacePane>
         )}
-      </div>
-      <div className="sr-only" role="status" aria-live="polite">
-        {isGenerating
-          ? t('clone.generating_status')
-          : wasGenerating.current
-            ? t('clone.generating_done_status')
-            : null}
       </div>
     </div>
   );

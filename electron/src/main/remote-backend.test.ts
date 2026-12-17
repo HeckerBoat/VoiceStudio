@@ -9,14 +9,14 @@ function json(body: unknown, init: ResponseInit = {}): Response {
 }
 
 it('accepts only credential-free absolute HTTP backend bases', () => {
-  expect(normalizeRemoteUrl(' https://gpu-box:3900/ ')).toBe('https://gpu-box:3900');
+  expect(normalizeRemoteUrl(' https://gpu-box:5023/ ')).toBe('https://gpu-box:5023');
   for (const value of [
     '',
-    'gpu-box:3900',
+    'gpu-box:5023',
     'file:///tmp/server',
-    'https://user:secret@gpu-box:3900',
-    'https://gpu-box:3900?key=secret',
-    'https://gpu-box:3900/#secret',
+    'https://user:secret@gpu-box:5023',
+    'https://gpu-box:5023?key=secret',
+    'https://gpu-box:5023/#secret',
   ]) {
     expect(() => normalizeRemoteUrl(value)).toThrow();
   }
@@ -29,10 +29,10 @@ it('verifies both VoiceStudio identity and usable API access', async () => {
     if (url.endsWith('/system/info')) return json({ app_version: '0.5.2' });
     throw new Error(`unexpected ${url}`);
   });
-  const result = await probeRemoteBackend('http://gpu-box:3900', '', { fetcher });
+  const result = await probeRemoteBackend('http://gpu-box:5023', '', { fetcher });
   expect(result).toMatchObject({
     ok: true,
-    target: 'http://gpu-box:3900',
+    target: 'http://gpu-box:5023',
     detail: '0.5.2 on cuda',
   });
   expect(result.ok && result.session).toBeNull();
@@ -63,7 +63,7 @@ it('exchanges the master once and uses only the scoped session afterwards', asyn
     }
     throw new Error(`unexpected ${url}`);
   });
-  const result = await probeRemoteBackend('https://gpu-box:3900', 'master-secret', {
+  const result = await probeRemoteBackend('https://gpu-box:5023', 'master-secret', {
     fetcher,
     now: () => 1_000,
   });
@@ -76,7 +76,7 @@ it('exchanges the master once and uses only the scoped session afterwards', asyn
 
 it('distinguishes a missing key from an unrelated HTTP failure', async () => {
   const health = () => json({ status: 'ok', version: '0.5.2', device: 'cpu' });
-  const authRequired = await probeRemoteBackend('http://gpu-box:3900', '', {
+  const authRequired = await probeRemoteBackend('http://gpu-box:5023', '', {
     fetcher: vi
       .fn()
       .mockImplementationOnce(health)
@@ -84,7 +84,7 @@ it('distinguishes a missing key from an unrelated HTTP failure', async () => {
   });
   expect(authRequired).toMatchObject({ ok: false, kind: 'auth', status: 401 });
 
-  const unavailable = await probeRemoteBackend('http://gpu-box:3900', '', {
+  const unavailable = await probeRemoteBackend('http://gpu-box:5023', '', {
     fetcher: vi
       .fn()
       .mockImplementationOnce(health)
@@ -103,13 +103,13 @@ it.each(['/ws/transcribe', '/ws/events', '/ws/tts'] as const)(
       return json({ ticket: `ovs_ws_ticket_${'b'.repeat(43)}`, expires_in: 30 }, { status: 201 });
     });
     expect(
-      await remoteWebSocketUrl('https://gpu-box:3900', path, session, {
+      await remoteWebSocketUrl('https://gpu-box:5023', path, session, {
         fetcher,
         now: () => 1000,
       }),
-    ).toBe(`wss://gpu-box:3900${path}?ws_ticket=ovs_ws_ticket_${'b'.repeat(43)}`);
-    expect(await remoteWebSocketUrl('http://gpu-box:3900', path, null)).toBe(
-      `ws://gpu-box:3900${path}`,
+    ).toBe(`wss://gpu-box:5023${path}?ws_ticket=ovs_ws_ticket_${'b'.repeat(43)}`);
+    expect(await remoteWebSocketUrl('http://gpu-box:5023', path, null)).toBe(
+      `ws://gpu-box:5023${path}`,
     );
   },
 );
@@ -139,7 +139,7 @@ it.each([
     const replies = [...before, () => stalledBody(phase === '/api/auth/session' ? 201 : 200)];
     const fetcher = vi.fn(async () => replies.shift()!());
     const started = Date.now();
-    const result = await probeRemoteBackend('http://gpu-box:3900', master, {
+    const result = await probeRemoteBackend('http://gpu-box:5023', master, {
       fetcher,
       timeoutMs: 50,
     });
@@ -152,7 +152,7 @@ it('times out a WebSocket ticket response whose body stalls after the headers', 
   const fetcher = vi.fn(async () => stalledBody(201));
   await expect(
     remoteWebSocketUrl(
-      'http://gpu-box:3900',
+      'http://gpu-box:5023',
       '/ws/tts',
       { token: SESSION, expiresAt: 3601 },
       { fetcher, now: () => 1000, timeoutMs: 50 },
@@ -161,7 +161,7 @@ it('times out a WebSocket ticket response whose body stalls after the headers', 
 });
 
 it('keeps HTTP and auth classifications when error bodies are left unread', async () => {
-  const denied = await probeRemoteBackend('http://gpu-box:3900', 'master-secret', {
+  const denied = await probeRemoteBackend('http://gpu-box:5023', 'master-secret', {
     fetcher: vi
       .fn()
       .mockImplementationOnce(healthy)
@@ -171,7 +171,7 @@ it('keeps HTTP and auth classifications when error bodies are left unread', asyn
   expect(denied).toMatchObject({ ok: false, kind: 'auth', status: 403 });
   await expect(
     remoteWebSocketUrl(
-      'http://gpu-box:3900',
+      'http://gpu-box:5023',
       '/ws/tts',
       { token: SESSION, expiresAt: 3601 },
       { fetcher: vi.fn(async () => stalledBody(503)), now: () => 1000, timeoutMs: 50 },

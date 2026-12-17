@@ -6,11 +6,11 @@ import { abortableDelay } from '../utils/abortableDelay.ts';
 //   • VITE_API_URL                → explicit override (any deploy).
 //   • Tauri webview               → the local sidecar (127.0.0.1:<port>).
 //   • Vite dev server (import.meta.env.DEV) → backend on :<port> (the dev
-//     SPA runs on :3901 and the backend on :3900; CORS allows the dev origin).
+//     SPA runs on :3901 and the backend on :5023; CORS allows the dev origin).
 //   • Anything else (served BY the backend itself — the LAN-share listener,
 //     Docker, or a prod build) → SAME ORIGIN. That server serves both the SPA
 //     and the API, so a remote device on http://<host>:<share-port> must hit
-//     that same origin — NOT a hardcoded :3900, which is cross-origin (CORS)
+//     that same origin — NOT a hardcoded :5023, which is cross-origin (CORS)
 //     and loopback-only/unreachable from another machine.
 // Explicit .ts extension: tests/frontend/apiClient.test.mjs loads this module
 // under `node --experimental-strip-types`, whose ESM resolver requires real

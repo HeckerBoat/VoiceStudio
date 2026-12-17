@@ -6,8 +6,8 @@ import pytest
 def test_url_join_does_not_duplicate_slashes():
     from speech_client.__main__ import _join_url
 
-    assert _join_url("http://127.0.0.1:3900/", "/v1/audio/transcriptions") == (
-        "http://127.0.0.1:3900/v1/audio/transcriptions"
+    assert _join_url("http://127.0.0.1:5023/", "/v1/audio/transcriptions") == (
+        "http://127.0.0.1:5023/v1/audio/transcriptions"
     )
 
 
@@ -117,9 +117,9 @@ def test_capabilities_reads_the_backend_discovery_document(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("env,expected", [
-    ({}, "http://127.0.0.1:3900"),
+    ({}, "http://127.0.0.1:5023"),
     ({"OMNIVOICE_PORT": "3912"}, "http://127.0.0.1:3912"),
-    ({"OMNIVOICE_PORT": "nope"}, "http://127.0.0.1:3900"),
+    ({"OMNIVOICE_PORT": "nope"}, "http://127.0.0.1:5023"),
     ({"OMNIVOICE_PORT": "3912", "VOICESTUDIO_URL": "http://gpu:4000"}, "http://gpu:4000"),
 ])
 def test_engine_url_follows_the_backend_port(monkeypatch, env, expected):

@@ -160,7 +160,7 @@
 }
 .support-opportunities {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 18px;
 }
 .support-tile {
@@ -210,22 +210,6 @@
 .support-logo-plus {
   margin-left: auto;
   font-size: 20px;
-}
-.support-license-mark {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 17px 0 12px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  letter-spacing: 0.06em;
-}
-.support-license-mark svg {
-  width: 18px;
-  height: 18px;
-}
-.support-license-mark svg:last-child {
-  display: none;
 }
 .support-tile-actions {
   display: flex;

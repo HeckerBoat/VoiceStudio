@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 const mock = vi.hoisted(() => ({
   api: vi.fn(),
+  engines: vi.fn(),
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
 
@@ -19,12 +20,17 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="#">{children}</a>,
 }));
 vi.mock('sonner', () => ({ toast: mock.toast }));
+vi.mock('@/hooks/use-engines', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-engines')>()),
+  useEngines: mock.engines,
+}));
 
-import { DiarisationSettings } from './model-settings';
+import { DiarisationSettings, ModelSettings } from './model-settings';
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  mock.engines.mockReset();
 });
 
 it('waits for confirmed runtime support and recovers a failed status check', async () => {
@@ -144,4 +150,40 @@ it('explains remote native installation restrictions before a POST', async () =>
   expect(button).toBeDisabled();
   fireEvent.click(button);
   expect(mock.api.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+it('lists the absorbed TTS engines outside the unavailable disclosure', async () => {
+  mock.engines.mockReturnValue({
+    data: {
+      tts: {
+        active: 'omnivoice',
+        backends: [
+          { id: 'omnivoice', display_name: 'OmniVoice', available: true },
+          { id: 'm5-tts', display_name: 'M5-TTS', available: false, reason: 'weights missing' },
+          {
+            id: 'phonon',
+            display_name: 'phonon-godot-TTS',
+            available: false,
+            reason: 'ptts missing',
+          },
+          { id: 'other', display_name: 'Other offline', available: false },
+        ],
+      },
+    },
+    activeTts: null,
+    activeTtsReady: true,
+    isLoading: false,
+    isError: false,
+    error: null,
+    retry: vi.fn(),
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ModelSettings family="tts" showLibrary={false} />
+    </QueryClientProvider>,
+  );
+
+  expect((await screen.findByText('M5-TTS')).closest('details')).toBeNull();
+  expect(screen.getByText('phonon-godot-TTS').closest('details')).toBeNull();
+  expect(screen.getByText('Other offline').closest('details')).not.toBeNull();
 });

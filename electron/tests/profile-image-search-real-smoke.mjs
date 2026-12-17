@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
-const backend = process.env.VOICESTUDIO_BACKEND_URL || 'http://127.0.0.1:3900';
+const backend = process.env.VOICESTUDIO_BACKEND_URL || 'http://127.0.0.1:5023';
 const renderer = process.env.VOICESTUDIO_UI_URL || 'http://127.0.0.1:3912';
 const browser = await chromium.launch({
   channel: process.env.PLAYWRIGHT_CHANNEL || 'msedge',

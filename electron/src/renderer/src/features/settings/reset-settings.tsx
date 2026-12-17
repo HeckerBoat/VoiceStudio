@@ -34,7 +34,6 @@ import { clearLongformDraftForReset } from '@/features/longform/longform-session
 import { clearDubDraftForReset } from '@/features/dub/dub-session';
 import { fmtBytes } from '@shared/components/settings/models/format';
 import { SettingsSection } from './settings-layout';
-import { forgetSetupProgress } from '@/lib/setup-progress';
 
 type ScopeKey =
   | 'ui_prefs'
@@ -121,10 +120,6 @@ export function resetPlan(selected: ScopeKey[]) {
     settings: selected.includes('settings'),
     history: selected.includes('history') && !selected.includes('content'),
     content: selected.includes('content'),
-    setup:
-      selected.includes('ui_prefs') &&
-      selected.includes('settings') &&
-      selected.includes('content'),
   };
 }
 
@@ -147,7 +142,6 @@ async function clearFrontendState(plan: ReturnType<typeof resetPlan>): Promise<v
     localStorage.removeItem('voicestudio.design.v1');
     localStorage.removeItem('omni_transcriptions');
   }
-  if (plan.setup) forgetSetupProgress();
   if (plan.prefs) for (const key of UI_PREFERENCE_KEYS) localStorage.removeItem(key);
   if (plan.settings) for (const key of LOCAL_SETTING_KEYS) localStorage.removeItem(key);
 }

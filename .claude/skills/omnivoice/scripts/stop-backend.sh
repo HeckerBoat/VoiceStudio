@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Gracefully stop the OmniVoice backend bound to 127.0.0.1:3900.
+# Gracefully stop the OmniVoice backend bound to 127.0.0.1:5023.
 #
 # Exit codes:
 #   0   stopped (or never running)
-#   1   process(es) still bound to 3900 after SIGTERM + SIGKILL escalation
+#   1   process(es) still bound to 5023 after SIGTERM + SIGKILL escalation
 #   2   permission denied killing a bound process (EPERM — try sudo or a different account)
 
 set -euo pipefail
 
-# Helper: discover current PIDs bound to 3900 (recomputed each time to avoid stale data)
+# Helper: discover current PIDs bound to 5023 (recomputed each time to avoid stale data)
 current_pids() {
-  lsof -nP -iTCP:3900 -sTCP:LISTEN -t 2>/dev/null || true
+  lsof -nP -iTCP:5023 -sTCP:LISTEN -t 2>/dev/null || true
 }
 
 PIDS="$(current_pids)"
 if [ -z "$PIDS" ]; then
-  echo "no listener on 3900"
+  echo "no listener on 5023"
   exit 0
 fi
 
@@ -61,8 +61,8 @@ sleep 1
 
 # Verify the port is actually free now. If it's still held, the script failed its job.
 if [ -n "$(current_pids)" ]; then
-  echo "✗ port 3900 STILL bound after SIGKILL:" >&2
-  lsof -nP -iTCP:3900 -sTCP:LISTEN 2>&1 | head -3 >&2
+  echo "✗ port 5023 STILL bound after SIGKILL:" >&2
+  lsof -nP -iTCP:5023 -sTCP:LISTEN 2>&1 | head -3 >&2
   exit 1
 fi
 

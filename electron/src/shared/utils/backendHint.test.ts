@@ -19,7 +19,7 @@ describe('backendFailureHints', () => {
   it('explains a startup budget that ran out on a slow host (#2445)', () => {
     expect(
       backendFailureHints(
-        'Backend did not answer on port 3900 within 600 s (OMNIVOICE_STARTUP_BUDGET_S). It printed no output.',
+        'Backend did not answer on port 5023 within 600 s (OMNIVOICE_STARTUP_BUDGET_S). It printed no output.',
       ),
     ).toEqual(['backend.hint_slow_start']);
   });

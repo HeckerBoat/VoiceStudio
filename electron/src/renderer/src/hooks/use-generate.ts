@@ -1,8 +1,6 @@
-import { acquireSynthesis } from '@/lib/synthesis-lock';
 import { useCloneInputsReadiness } from './use-clone-readiness';
 import type { CloneBlocker } from '@/lib/clone-readiness';
 import { setWorkspace } from '@/lib/store/workspace';
-import { rememberTake } from '@/lib/store/takes';
 import {
   createContext,
   createElement,
@@ -10,19 +8,16 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useMemo,
-  useRef,
   useState,
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { throttle } from '@tanstack/react-pacer';
 import { toast } from 'sonner';
-import { ApiError, apiJson, describeError, isAbortError } from '@/lib/api/client';
-import { generateClone, sanitizeInstruct } from '@/lib/api/generate';
+import { apiJson } from '@/lib/api/client';
+import { sanitizeInstruct } from '@/lib/api/generate';
 import type {
+  CloneGenerateInput,
   DesignRecipe,
   EnginesResponse,
-  GenerateResult,
   InstructVocabulary,
   Profile,
 } from '@/lib/api/types';
@@ -31,25 +26,21 @@ import { cachedTtsLanguagesSupported } from '@/lib/language-options';
 import { tr } from '@/lib/i18n-text';
 import { queryKeys } from '@/lib/query';
 import { cloneSettingsStore } from '@/lib/store/clone-settings';
-import { setLatestOutput } from '@/lib/store/output';
 import { referenceStore } from '@/lib/store/reference';
-import { beginAppActivity } from '@/lib/app-activity';
 import { useTtsReadiness } from './use-tts-readiness';
 import { useEngines } from './use-engines';
 import { recordActionBreadcrumb } from '@/lib/report-breadcrumb';
-import { announceDroppedSpeech } from '@/lib/dropped-speech';
-
-const TIMER_TICK_MS = 100;
-const PROGRESS_THROTTLE_MS = 100;
-const MODEL_NOT_DOWNLOADED = 'model_not_downloaded';
-
-// One synthesis at a time across every mounted hook instance: the backend
-// serialises on the GPU anyway, and a second request would only queue behind
-// the first while the UI shows two spinners.
-
-// The routing notice fires once per distinct status per session — a batch of
-// renders on a CPU-fallback box must not toast on every take.
-let lastRoutingStatus: string | null = null;
+import {
+  cancelTask,
+  displayedTask,
+  enqueueTask,
+  isTerminal,
+  taskSeconds,
+  useTaskClock,
+  useTaskQueue,
+  type QueueState,
+  type TaskKind,
+} from '@/lib/task-queue';
 
 export interface DesignGenerateInput {
   text: string;
@@ -84,6 +75,11 @@ export interface UseGenerateClone {
   generateDesign(input: DesignGenerateInput): Promise<void>;
   generate(): Promise<void>;
   cancel(): void;
+  /**
+   * This page's own task is running. Status belongs to the task queue dock —
+   * page composers must stay ready and never disable their controls on it
+   * (basic requirement 14), so do not re-mirror this as a composer state.
+   */
   isGenerating: boolean;
   elapsedSeconds: number;
   /** 0..100 while the WAV body streams in; null when unknown. */
@@ -108,16 +104,6 @@ export interface UseGenerateClone {
   instructVocabulary: InstructVocabulary;
 }
 
-function isModelNotDownloaded(err: unknown): boolean {
-  if (!(err instanceof ApiError) || !err.payload) return false;
-  const detail = err.payload.detail;
-  return (
-    typeof detail === 'object' &&
-    detail !== null &&
-    (detail as { error?: unknown }).error === MODEL_NOT_DOWNLOADED
-  );
-}
-
 function announceInstructWarnings(free: string): string {
   const { instruct, unsupported, duplicates, conflicts } = sanitizeInstruct(free);
   if (unsupported.length) {
@@ -132,22 +118,37 @@ function announceInstructWarnings(free: string): string {
   return instruct;
 }
 
-function announceResultNotices(result: GenerateResult): void {
-  announceDroppedSpeech(result.dropped);
-  // The backend only sets the routing headers on cpu_fallback / accelerated-
-  // with-caveat, so their presence is the signal.
-  if (result.routing && result.routing.status !== lastRoutingStatus) {
-    lastRoutingStatus = result.routing.status;
-    const { status, reason } = result.routing;
-    if (status === 'cpu_fallback') {
-      toast.info(tr('tts.routingFallback', { reason }));
-    } else if (status === 'accelerated' && reason) {
-      toast.warning(tr('tts.routingCaveat', { reason }));
-    }
-  }
+/**
+ * Task kinds a page reads its composer state from. Rule §14: a page must keep
+ * working while the queue runs a task it does not own, so a page asks for its
+ * own kinds instead of reading the queue's global running task.
+ */
+export const COMPOSER_TASK_KINDS: readonly TaskKind[] = ['clone', 'design'];
+
+/**
+ * The provider's shared state: everything that is the same for every consumer.
+ * Task-derived fields (`isGenerating`, progress, elapsed, stage, error) live in
+ * `useGenerateClone`, because they depend on which task kinds the page owns.
+ */
+interface GenerationController {
+  queue: QueueState;
+  now: number;
+  polledStage: 'loading' | 'generating';
+  modelStage: UseGenerateClone['modelStage'];
+  modelProgress: number | null;
+  dismissedErrorTaskId: string | null;
+  dismissError(taskId: string | null): void;
+  generate(): Promise<void>;
+  generateDesign(input: DesignGenerateInput): Promise<void>;
+  canGenerate: boolean;
+  canGenerateDesign: boolean;
+  designBlocker: DesignBlocker;
+  designBlockerFor(profile: Profile | null | undefined): DesignBlocker;
+  cloneBlocker: CloneBlocker;
+  instructVocabulary: InstructVocabulary;
 }
 
-function useGenerateController(): UseGenerateClone {
+function useGenerateController(): GenerationController {
   const queryClient = useQueryClient();
   const inputBlocker = useCloneInputsReadiness();
   const ttsBlocker = useTtsReadiness();
@@ -168,37 +169,19 @@ function useGenerateController(): UseGenerateClone {
     },
     [cannotClone, designBlocker, ttsBlocker],
   );
-  const [error, setError] = useState<string | null>(null);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [stage, setStage] = useState<UseGenerateClone['stage']>('preparing');
+  const queue = useTaskQueue();
+  const now = useTaskClock();
+  // Any queued or running synthesis — of any kind — means the model runtime is
+  // about to change state, so the faster status poll stays on.
+  const active = queue.tasks.some((task) => !isTerminal(task.status));
+  const [polledStage, setPolledStage] = useState<'loading' | 'generating'>('generating');
   const [modelStage, setModelStage] = useState<UseGenerateClone['modelStage']>(null);
   const [modelProgress, setModelProgress] = useState<number | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const reportModeRef = useRef<'clone' | 'design' | null>(null);
-  const cancelledRef = useRef(false);
-  const activeRef = useRef(false);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  // Trailing-edge throttle can fire after completion; `activeRef` gates it so
-  // a stale 100% never lands on an idle form.
-  const onProgress = useMemo(
-    () =>
-      throttle(
-        (pct: number | null) => {
-          if (activeRef.current) {
-            setProgress(pct);
-            setStage('receiving');
-          }
-        },
-        { wait: PROGRESS_THROTTLE_MS, leading: true, trailing: true },
-      ),
-    [],
-  );
+  // A failure stays visible until the user dismisses it or another task runs.
+  const [dismissedErrorTaskId, setDismissedErrorTaskId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isGenerating) return;
+    if (!active) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
@@ -229,13 +212,7 @@ function useGenerateController(): UseGenerateClone {
           setModelProgress(
             typeof model.progress === 'number' ? Math.max(0, Math.min(100, model.progress)) : null,
           );
-          setStage((current) =>
-            current === 'receiving'
-              ? current
-              : model.loading || model.status === 'loading'
-                ? 'loading'
-                : 'generating',
-          );
+          setPolledStage(model.loading || model.status === 'loading' ? 'loading' : 'generating');
         }
       } catch {
         /* Status is optional; never interrupt the generation request. */
@@ -247,15 +224,7 @@ function useGenerateController(): UseGenerateClone {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [isGenerating, queryClient]);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      abortRef.current?.abort();
-    },
-    [],
-  );
+  }, [active, queryClient]);
 
   const generate = useCallback(
     async (design?: DesignGenerateInput) => {
@@ -266,7 +235,7 @@ function useGenerateController(): UseGenerateClone {
           design?.language ?? settings.language,
         ])
       ) {
-        setError(tr('languagePicker.chooseSupported'));
+        toast.error(tr('languagePicker.chooseSupported'));
         return;
       }
       if (
@@ -285,135 +254,69 @@ function useGenerateController(): UseGenerateClone {
         if (blocker === 'reference') setWorkspace({ panel: 'voice' });
         return;
       }
-      const release = acquireSynthesis();
-      if (!release) {
-        toast.info(tr('tts_errors.generation_in_progress'));
+      const free = design?.instruct ?? settings.instruct;
+      // Only OmniVoice's closed tag set needs reducing; other engines read the
+      // description natively and would lose whatever the sanitizer drops.
+      const instruct = !free.trim()
+        ? ''
+        : instructVocabulary === 'freeform'
+          ? free.trim()
+          : announceInstructWarnings(free);
+      const refAudio = design || settings.selectedProfileId ? null : reference.file;
+      const config: Omit<CloneGenerateInput, 'refAudio'> = {
+        text: design?.text ?? settings.text,
+        seed: design?.seed,
+        language: design?.language ?? settings.language,
+        profileId: design ? (design.profileId ?? null) : settings.selectedProfileId,
+        refText: design ? undefined : settings.refText,
+        instruct,
+        instructVocabulary,
+        designRecipe: design?.recipe,
+        steps: effectiveSamplingSteps(
+          settings.steps,
+          queryClient.getQueryData<EnginesResponse>(queryKeys.engines)?.tts?.active,
+        ),
+        wavBits: settings.wavBits,
+        effectPreset: settings.effectPreset,
+        cfg: settings.cfg,
+        speed: settings.speed,
+        tShift: settings.tShift,
+        posTemp: settings.posTemp,
+        classTemp: settings.classTemp,
+        layerPenalty: settings.layerPenalty,
+        denoise: settings.denoise,
+        postprocess: settings.postprocess,
+        duration: settings.duration,
+      };
+      const result = enqueueTask({
+        kind: design ? 'design' : 'clone',
+        config,
+        settingsSnapshot: settings,
+        refAudio,
+      });
+      if (result === 'duplicate') {
+        toast.warning(tr('taskQueue.duplicate'));
         return;
       }
-      const finishActivity = beginAppActivity('synthesis');
-      const reportMode = design ? 'design' : 'clone';
-      reportModeRef.current = reportMode;
-      recordActionBreadcrumb(`generate:${reportMode}:start`);
-
-      activeRef.current = true;
-      cancelledRef.current = false;
-      setError(null);
-      setIsGenerating(true);
-      setElapsedSeconds(0);
-      setProgress(null);
-      setStage('preparing');
-      setModelStage(null);
-      setModelProgress(null);
-      const startedAt = Date.now();
-      timerRef.current = setInterval(() => {
-        setElapsedSeconds(Math.round((Date.now() - startedAt) / TIMER_TICK_MS) / 10);
-      }, TIMER_TICK_MS);
-      const controller = new AbortController();
-      abortRef.current = controller;
-      try {
-        const free = design?.instruct ?? settings.instruct;
-        // Only OmniVoice's closed tag set needs reducing; other engines read
-        // the description natively and would lose whatever the sanitizer drops.
-        const instruct = !free.trim()
-          ? ''
-          : instructVocabulary === 'freeform'
-            ? free.trim()
-            : announceInstructWarnings(free);
-        const input = {
-          text: design?.text ?? settings.text,
-          seed: design?.seed,
-          language: design?.language ?? settings.language,
-          profileId: design ? (design.profileId ?? null) : settings.selectedProfileId,
-          refAudio: design || settings.selectedProfileId ? null : reference.file,
-          refText: design ? undefined : settings.refText,
-          instruct,
-          instructVocabulary,
-          designRecipe: design?.recipe,
-          steps: effectiveSamplingSteps(
-            settings.steps,
-            queryClient.getQueryData<EnginesResponse>(queryKeys.engines)?.tts?.active,
-          ),
-          wavBits: settings.wavBits,
-          effectPreset: settings.effectPreset,
-          cfg: settings.cfg,
-          speed: settings.speed,
-          tShift: settings.tShift,
-          posTemp: settings.posTemp,
-          classTemp: settings.classTemp,
-          layerPenalty: settings.layerPenalty,
-          denoise: settings.denoise,
-          postprocess: settings.postprocess,
-          duration: settings.duration,
-        };
-        const result = await generateClone(input, {
-          signal: controller.signal,
-          onProgress,
-        });
-        announceResultNotices(result);
-        setLatestOutput(result, design?.text ?? settings.text);
-        recordActionBreadcrumb(`generate:${reportMode}:complete`);
-        toast.success(tr('tts.generationComplete'));
-        if (!design) rememberTake(result.id, settings);
-        void Promise.all([
-          queryClient.invalidateQueries({ queryKey: queryKeys.history }),
-          queryClient.invalidateQueries({ queryKey: ['loaded-models'] }),
-          queryClient.invalidateQueries({ queryKey: queryKeys.engines }),
-        ]).catch(() => {});
-      } catch (err) {
-        if (!cancelledRef.current) {
-          recordActionBreadcrumb(`generate:${reportMode}:error`);
-          setError(
-            isAbortError(err)
-              ? tr('tts_errors.timeout')
-              : isModelNotDownloaded(err)
-                ? tr('tts_errors.model_not_downloaded')
-                : describeError(err),
-          );
-        }
-      } finally {
-        finishActivity();
-        release();
-        activeRef.current = false;
-        abortRef.current = null;
-        reportModeRef.current = null;
-        if (timerRef.current) clearInterval(timerRef.current);
-        timerRef.current = null;
-        setIsGenerating(false);
-        setProgress(null);
-        setModelStage(null);
-        setModelProgress(null);
-        void queryClient
-          .invalidateQueries({
-            queryKey: ['sidebar-model-status'],
-          })
-          .catch(() => {});
-      }
+      recordActionBreadcrumb(`generate:${design ? 'design' : 'clone'}:start`);
+      // Rule §33: a queued task is silent — the dock row shows it; only a
+      // duplicate still warns.
     },
-    [queryClient, onProgress, blocker, designBlockerFor, instructVocabulary],
+    [queryClient, blocker, designBlockerFor, instructVocabulary],
   );
 
-  const cancel = useCallback(() => {
-    if (!abortRef.current) return;
-    cancelledRef.current = true;
-    const reportMode = reportModeRef.current;
-    if (reportMode) recordActionBreadcrumb(`generate:${reportMode}:cancel`);
-    abortRef.current.abort();
-  }, []);
-
   return {
-    generate: () => generate(),
-    generateDesign: generate,
-    cancel,
-    isGenerating,
-    elapsedSeconds,
-    progress,
-    stage,
+    queue,
+    now,
+    polledStage,
     modelStage,
     modelProgress,
-    error,
-    clearError: () => setError(null),
-    canGenerate: blocker === null && !isGenerating,
-    canGenerateDesign: designBlocker === null && !isGenerating,
+    dismissedErrorTaskId,
+    dismissError: setDismissedErrorTaskId,
+    generate: () => generate(),
+    generateDesign: generate,
+    canGenerate: blocker === null,
+    canGenerateDesign: designBlocker === null,
     designBlocker,
     designBlockerFor,
     cloneBlocker: blocker,
@@ -421,13 +324,65 @@ function useGenerateController(): UseGenerateClone {
   };
 }
 
-const GenerationContext = createContext<UseGenerateClone | null>(null);
+const GenerationContext = createContext<GenerationController | null>(null);
 export function GenerationProvider({ children }: { children: ReactNode }) {
   const value = useGenerateController();
   return createElement(GenerationContext.Provider, { value }, children);
 }
-export function useGenerateClone(): UseGenerateClone {
-  const value = useContext(GenerationContext);
-  if (!value) throw new Error('GenerationProvider is required');
-  return value;
+
+/**
+ * Composer state for the task kinds this page owns.
+ *
+ * Rule §14: pass the page's own kinds (the clone page `['clone']`, Voice Design
+ * `['design']`) so a task running elsewhere in the queue — an audiobook render,
+ * a long story — leaves the page fully usable. With no argument the hook covers
+ * every synthesis kind, which is what global surfaces (the command palette)
+ * need.
+ */
+export function useGenerateClone(
+  kinds: readonly TaskKind[] = COMPOSER_TASK_KINDS,
+): UseGenerateClone {
+  const controller = useContext(GenerationContext);
+  if (!controller) throw new Error('GenerationProvider is required');
+  const task = displayedTask(controller.queue, kinds);
+  const isGenerating = Boolean(task && !isTerminal(task.status));
+  const progress = task?.progress ?? null;
+  const elapsedSeconds = task ? taskSeconds(task, controller.now) : 0;
+  const stage: UseGenerateClone['stage'] =
+    progress !== null
+      ? 'receiving'
+      : task?.status === 'queued'
+        ? 'preparing'
+        : isGenerating
+          ? controller.polledStage
+          : 'preparing';
+  const error =
+    task && task.status === 'failed' && task.id !== controller.dismissedErrorTaskId
+      ? task.error
+      : null;
+  const cancel = useCallback(() => {
+    if (task && !isTerminal(task.status)) cancelTask(task.id);
+  }, [task]);
+  const clearError = useCallback(() => {
+    controller.dismissError(task?.id ?? null);
+  }, [controller, task]);
+  return {
+    generate: controller.generate,
+    generateDesign: controller.generateDesign,
+    cancel,
+    isGenerating,
+    elapsedSeconds,
+    progress,
+    stage,
+    modelStage: controller.modelStage,
+    modelProgress: controller.modelProgress,
+    error,
+    clearError,
+    canGenerate: controller.canGenerate,
+    canGenerateDesign: controller.canGenerateDesign,
+    designBlocker: controller.designBlocker,
+    designBlockerFor: controller.designBlockerFor,
+    cloneBlocker: controller.cloneBlocker,
+    instructVocabulary: controller.instructVocabulary,
+  };
 }

@@ -9,7 +9,7 @@
 #  The Studio services publish the UI on loopback and the authenticated TLS
 #
 #  First run downloads ~4 GB of models. Progress is shown in logs.
-#  Open http://localhost:3900 once the health check passes.
+#  Open http://localhost:5023 once the health check passes.
 #
 #  Images: `:stable` / `:stable-rocm` are the latest tagged release; use
 #  `:latest` / `:rocm` to follow the rolling preview built from main.
@@ -17,7 +17,7 @@
 #  SECURITY: The port is bound to 127.0.0.1 by default — only this
 #  machine can reach the API. To expose VoiceStudio on your LAN (or
 #  through a reverse proxy / tunnel), change the port mapping to
-#  "0.0.0.0:3900:3900" or "3900:3900". Export a long random
+#  "0.0.0.0:5023:5023" or "5023:5023". Export a long random
 #  OMNIVOICE_API_KEY before starting a Studio profile; use HTTPS or an
 #  encrypted private overlay whenever traffic leaves a fully trusted LAN.
 # ──────────────────────────────────────────────────────────────
@@ -34,7 +34,7 @@ services:
     container_name: omnivoice-studio
     profiles: ["cpu"]
     ports:
-      - "127.0.0.1:3900:3900"
+      - "127.0.0.1:5023:5023"
     volumes:
       - omnivoice-data:/app/omnivoice_data
     environment:
@@ -57,7 +57,7 @@ services:
       # mutations because Docker NAT cannot prove a browser is loopback.
       - OMNIVOICE_API_KEY=${OMNIVOICE_API_KEY:?export a long random OMNIVOICE_API_KEY before starting a Studio profile}
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:3900/health"]
+      test: ["CMD", "curl", "-sf", "http://localhost:5023/health"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -74,7 +74,7 @@ services:
     container_name: omnivoice-studio-gpu
     profiles: ["gpu"]
     ports:
-      - "127.0.0.1:3900:3900"
+      - "127.0.0.1:5023:5023"
     volumes:
       - omnivoice-data:/app/omnivoice_data
     environment:
@@ -84,14 +84,14 @@ services:
       - PYTHONPATH=/app/backend
       - PYTHONUNBUFFERED=1
       # Container-internal 0.0.0.0 bind comes from the image ENTRYPOINT — same
-      # as the CPU service above. The host-side `127.0.0.1:3900:3900` mapping
+      # as the CPU service above. The host-side `127.0.0.1:5023:5023` mapping
       # keeps LAN reachability off by default.
       # See the CPU service above — relaxes the loopback origin gate for the
       # headless Docker deployment (issue #261). Set to 0 to re-enable it.
       - OMNIVOICE_SERVER_MODE=1
       - OMNIVOICE_API_KEY=${OMNIVOICE_API_KEY:?export a long random OMNIVOICE_API_KEY before starting a Studio profile}
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:3900/health"]
+      test: ["CMD", "curl", "-sf", "http://localhost:5023/health"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -124,7 +124,7 @@ services:
     container_name: omnivoice-studio-rocm
     profiles: ["rocm"]
     ports:
-      - "127.0.0.1:3900:3900"
+      - "127.0.0.1:5023:5023"
     devices:
       - /dev/kfd
       - /dev/dri
@@ -145,7 +145,7 @@ services:
       # auto-sets it for known consumer GFX IDs, so try without it first.
       # - HSA_OVERRIDE_GFX_VERSION=11.0.0
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:3900/health"]
+      test: ["CMD", "curl", "-sf", "http://localhost:5023/health"]
       interval: 30s
       timeout: 10s
       retries: 3

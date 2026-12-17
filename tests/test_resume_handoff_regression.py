@@ -19,6 +19,22 @@ def checkpoint(tmp_path, monkeypatch):
     return Path(path), manifest
 
 
+def test_audiobook_checkpoint_is_hidden_and_cannot_resume(checkpoint):
+    from fastapi import HTTPException
+    from api.routers import audiobook
+    from services import longform_resume
+
+    _story_path, story = checkpoint
+    book = {**story, "job_id": "book", "job_type": "audiobook"}
+    book_path = longform_resume.write_manifest(book)
+
+    assert [job["job_id"] for job in audiobook.list_resumable_jobs()["jobs"]] == ["old"]
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(audiobook.resume_longform("book"))
+    assert error.value.status_code == 404
+    assert longform_resume.load_manifest_file(book_path) == book
+
+
 def test_unconsumed_or_closed_response_preserves_checkpoint(checkpoint):
     from api.routers import audiobook
     from services import longform_resume

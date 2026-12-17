@@ -9,7 +9,7 @@ Use the user's running [VoiceStudio](https://github.com/debpalash/VoiceStudio) b
 
 ## Connect and discover
 
-The default backend is `http://localhost:3900`; honor the user's configured address. Electron's renderer and development proxy are separate services, not the public backend API.
+The default backend is `http://localhost:5023`; honor the user's configured address. Electron's renderer and development proxy are separate services, not the public backend API.
 
 1. Check `GET /health`.
 2. Discover the running version's contracts with `GET /openapi.json`, and voices/engines with `GET /v1/audio/voices`. Do not invent profile IDs or infer installed models from a catalog listing.
@@ -25,7 +25,7 @@ Save this JSON to `speech-request.json`, replacing `voice` with a discovered pro
 ```
 
 ```sh
-curl --fail-with-body --show-error http://localhost:3900/v1/audio/speech \
+curl --fail-with-body --show-error http://localhost:5023/v1/audio/speech \
   -H 'Content-Type: application/json' --data-binary @speech-request.json \
   --output speech.wav
 ```
@@ -37,7 +37,7 @@ Check the HTTP status and decode/probe the output before calling it audio: an er
 ## Transcribe
 
 ```sh
-curl --fail-with-body --show-error http://localhost:3900/v1/audio/transcriptions \
+curl --fail-with-body --show-error http://localhost:5023/v1/audio/transcriptions \
   -F file=@clip.wav -F model=whisper-1 -F response_format=verbose_json
 ```
 
@@ -55,7 +55,7 @@ Use the installed OpenAPI schema to discover profile creation, reference uploads
 
 ## MCP and automation
 
-The running backend mounts an MCP endpoint at `http://localhost:3900/mcp`. Use the client's supported HTTP transport and discover its tools at runtime. Reuse an existing connection rather than spawning another service. For stdio-only clients, consult the project's [MCP guide](https://github.com/debpalash/VoiceStudio/blob/main/docs/mcp.md) for its shim.
+The running backend mounts an MCP endpoint at `http://localhost:5023/mcp`. Use the client's supported HTTP transport and discover its tools at runtime. Reuse an existing connection rather than spawning another service. For stdio-only clients, consult the project's [MCP guide](https://github.com/debpalash/VoiceStudio/blob/main/docs/mcp.md) for its shim.
 
 For n8n, calling agents, containers, or other hosts, make the backend address reachable from that environment: container `localhost` refers to the container. Keep authentication and explicit remote-routing choices intact. An integration-directory listing does not mean the integration is connected.
 

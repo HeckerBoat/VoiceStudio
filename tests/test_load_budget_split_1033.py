@@ -104,9 +104,9 @@ def test_speech_survives_a_load_slower_than_the_generate_budget(client, monkeypa
 
     fake_cls = _make_slow_loading_engine("slow-load-engine", 0.8)
     monkeypatch.setitem(_tts_mod()._REGISTRY, "slow-load-engine", fake_cls)
-    # Tiny generate budget; generous load budget — the exact asymmetry that
-    # used to be impossible because both ran on one clock.
-    monkeypatch.setattr(mm, "GPU_JOB_TIMEOUT_S", 0.2)
+    # A generate bound far below the load budget — the exact asymmetry that
+    # used to be impossible because both ran on one clock. Only this dispatch
+    # is shrunk; the loader's own explicit load timeout must stay untouched.
     monkeypatch.setattr(oc, "run_on_gpu_pool_guarded", _patched_guard(mm, 0.2))
 
     res = client.post("/v1/audio/speech", json={
@@ -120,7 +120,7 @@ def test_speech_survives_a_load_slower_than_the_generate_budget(client, monkeypa
 def _patched_guard(mm, generate_timeout):
     """run_on_gpu_pool_guarded with the module-default timeout shrunk, but
     explicit `timeout=` (the load-budget call) respected — mirrors how the
-    real default flows from GPU_JOB_TIMEOUT_S at call time vs. definition
+    real default flows from JOB_WEDGE_CAP_S at call time vs. definition
     time (the module default binds at def, so monkeypatching the constant
     alone doesn't reach it)."""
     real = mm.run_on_gpu_pool_guarded

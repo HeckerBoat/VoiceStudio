@@ -161,6 +161,24 @@ For a manual install, run:
 uv pip install --python .venv/bin/python -e .
 ```
 
+### A GPU error stops every chapter (`CUDA error: unknown error`)
+
+A kernel that fails asynchronously — `CUDA error: unknown error`, a device-side
+assert, an illegal memory access, or a Windows display-driver reset — leaves the
+GPU context unusable for the rest of that process. Every later synthesis in the
+same sidecar repeats the failure, which is what used to end a render as
+"all N chapters failed to render".
+
+VoiceStudio now treats that failure as fatal for the sidecar: it stops the
+process, starts a fresh one with a clean context on the next request, and
+retries the affected passage once in full precision (`OMNIVOICE_INDEXTTS_FP16=0`
+— the same setting that works around a broken reduced-precision kernel).
+
+If the error returns on every attempt, the cause is outside the app: update the
+GPU driver, close other GPU-heavy applications (an out-of-VRAM condition can
+surface as this same sentence), and retry. Choosing CPU in
+**Settings → Performance & Device** avoids the device entirely.
+
 ### Insufficient disk space
 
 Free the amount reported by the installer, then retry. Completed model files

@@ -51,7 +51,7 @@ def test_serve_enable_not_running_is_clear_error():
     payload = {"BackendState": "Stopped", "Self": {}}
     with patch("services.tailscale.shutil.which", return_value="/usr/bin/tailscale"), \
          patch("services.tailscale.subprocess.run", return_value=MagicMock(returncode=0, stdout=json.dumps(payload))):
-        r = ts.serve_enable(3900)
+        r = ts.serve_enable(5023)
     assert r["ok"] is False and "tailscale up" in r["error"]
 
 
@@ -60,7 +60,7 @@ def test_serve_enable_uses_http_when_no_certs():
     payload = {**_RUNNING, "CertDomains": None}
     with patch("services.tailscale.shutil.which", return_value="/usr/bin/tailscale"), \
          patch("services.tailscale.subprocess.run", side_effect=_runner(payload)):
-        r = ts.serve_enable(3900)
+        r = ts.serve_enable(5023)
     assert r["ok"] and r["scheme"] == "http"
     assert r["url"] == "http://box.ts.net"
     assert "note" in r
@@ -70,7 +70,7 @@ def test_serve_enable_uses_https_when_certs_present():
     payload = {**_RUNNING, "CertDomains": ["box.ts.net"]}
     with patch("services.tailscale.shutil.which", return_value="/usr/bin/tailscale"), \
          patch("services.tailscale.subprocess.run", side_effect=_runner(payload, https_ok=True)):
-        r = ts.serve_enable(3900)
+        r = ts.serve_enable(5023)
     assert r["ok"] and r["scheme"] == "https"
     assert r["url"] == "https://box.ts.net"
 
@@ -79,13 +79,13 @@ def test_serve_enable_falls_back_to_http_when_https_fails():
     payload = {**_RUNNING, "CertDomains": ["box.ts.net"]}
     with patch("services.tailscale.shutil.which", return_value="/usr/bin/tailscale"), \
          patch("services.tailscale.subprocess.run", side_effect=_runner(payload, https_ok=False, http_ok=True)):
-        r = ts.serve_enable(3900)
+        r = ts.serve_enable(5023)
     assert r["ok"] and r["scheme"] == "http"
 
 
 def test_serve_enable_proxies_configured_backend_port(monkeypatch):
     """When OMNIVOICE_PORT is set and serve_enable() is called with no explicit
-    port, the proxy target must use the configured backend port (not 3900)."""
+    port, the proxy target must use the configured backend port (not 5023)."""
     monkeypatch.setenv("OMNIVOICE_PORT", "4000")
     payload = {**_RUNNING, "CertDomains": None}
     captured = {}

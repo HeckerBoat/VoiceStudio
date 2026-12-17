@@ -51,6 +51,12 @@ export interface Draft extends BookOptions {
   voice: string | null;
   format: 'mp3' | 'm4b';
   language: string;
+  /** User-chosen output file name (stem, no extension); falls back to title. */
+  outputFileName: string;
+  /** User-chosen absolute output folder; empty keeps the backend outputs dir. */
+  outputDir: string;
+  /** macOS sandbox bookmark for `outputDir`, when the folder came from the picker. */
+  outputDirBookmark: string;
   output: string;
   outputScript: string;
   outputChapters: AudiobookRenderChapter[];
@@ -84,6 +90,9 @@ export const blankLongformDraft = (): Draft => ({
   voice: null,
   format: 'm4b',
   language: 'Auto',
+  outputFileName: '',
+  outputDir: '',
+  outputDirBookmark: '',
   output: '',
   outputScript: '',
   outputChapters: [],
@@ -127,6 +136,9 @@ try {
         voice: typeof s.voice === 'string' ? s.voice : null,
         format: s.format === 'mp3' ? 'mp3' : 'm4b',
         language: typeof s.language === 'string' ? s.language : 'Auto',
+        outputFileName: typeof s.outputFileName === 'string' ? s.outputFileName : '',
+        outputDir: typeof s.outputDir === 'string' ? s.outputDir : '',
+        outputDirBookmark: typeof s.outputDirBookmark === 'string' ? s.outputDirBookmark : '',
         output: typeof s.output === 'string' ? s.output : '',
         outputScript: typeof s.outputScript === 'string' ? s.outputScript : '',
         outputChapters: Array.isArray(s.outputChapters)
@@ -216,6 +228,8 @@ export function renderBody(mode: Mode, draft: Draft) {
     metadata: { ...draft.metadata, title: draft.title },
     loudness: draft.loudness,
     cover_path: draft.cover?.path ?? null,
+    output_dir: draft.outputDir.trim() || undefined,
+    output_file_name: draft.outputFileName.trim() || undefined,
   };
   return mode === 'audiobook'
     ? { ...common, text: draft.script, lexicon: lexiconMap(draft.lexicon) }
@@ -364,6 +378,18 @@ export async function renderLongform(mode: Mode, resumeId?: string) {
 
 export function dismissLongformError(): void {
   patch({ error: null, failure: null });
+}
+
+/**
+ * Drop the last render's session-side status (failed/stopped flags, in-flight
+ * chapter list). Called when the script is cleared so the chapter-related notes
+ * in the generate panel ("N chapters failed", "stopped — cached chapters…")
+ * don't describe a manuscript the user just deleted. Only safe when nothing is
+ * rendering; a no-op while `active` is set.
+ */
+export function resetLongformStatus(): void {
+  if (longformSession.state.active) return;
+  patch({ failed: 0, stopped: false, chapters: [], completed: 0, total: 0, stage: '' });
 }
 
 export function chapterPreviewBody(draft: Draft, chapter_index: number) {

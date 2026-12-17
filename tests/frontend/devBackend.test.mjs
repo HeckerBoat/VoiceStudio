@@ -104,7 +104,7 @@ function supervisorHarness(overrides = {}) {
 test('uvicorn runs directly on loopback because the wrapper owns source reloads', () => {
   assert.equal(
     ['uv', ...uvicornArgs({})].join(' '),
-    'uv run uvicorn main:app --app-dir backend --host 127.0.0.1 --port 3900',
+    'uv run uvicorn main:app --app-dir backend --host 127.0.0.1 --port 5023',
   );
   assert.equal(uvicornArgs({}).includes('--reload'), false);
 });
@@ -113,7 +113,7 @@ test('dev backend honours the backend bind host and port knobs', () => {
   const args = uvicornArgs({ OMNIVOICE_BIND_HOST: '0.0.0.0', OMNIVOICE_PORT: '3912' });
   assert.deepEqual(args.slice(-4), ['--host', '0.0.0.0', '--port', '3912']);
   for (const bad of ['', 'nope', '0', '70000']) {
-    assert.deepEqual(uvicornArgs({ OMNIVOICE_PORT: bad }).slice(-2), ['--port', '3900']);
+    assert.deepEqual(uvicornArgs({ OMNIVOICE_PORT: bad }).slice(-2), ['--port', '5023']);
   }
   assert.deepEqual(uvicornArgs({ OMNIVOICE_BIND_HOST: '  ' }).slice(-4, -2), ['--host', '127.0.0.1']);
   assert.deepEqual(uvRunArgs({ OMNIVOICE_TORCH_VARIANT: 'rocm', OMNIVOICE_PORT: '3912' }).slice(0, 3), [
@@ -314,7 +314,7 @@ test('failure to spawn uv exits immediately instead of looping', () => {
 });
 
 // Windows has no signals: killing the spawned `uv` left the uvicorn grandchild
-// alive on port 3900, so every restart failed to bind and the supervisor tore
+// alive on port 5023, so every restart failed to bind and the supervisor tore
 // the stack down after three "crashes".
 test('a backend is stopped by process tree on windows and by signal elsewhere', () => {
   const child = { pid: 4242, killedWith: null, kill(sig) { this.killedWith = sig; } };

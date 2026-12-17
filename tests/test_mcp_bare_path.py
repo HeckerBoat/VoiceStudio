@@ -49,7 +49,7 @@ def test_mcp_streamable_http_on_real_app_with_spa_mount(app_with_spa, path):
     from starlette.testclient import TestClient
 
     with TestClient(
-        app_with_spa, base_url="http://127.0.0.1:3900", follow_redirects=False
+        app_with_spa, base_url="http://127.0.0.1:5023", follow_redirects=False
     ) as client:
         assert "<title>spa</title>" in client.get("/").text  # SPA really mounted
         headers = dict(HEADERS)
@@ -95,7 +95,7 @@ def test_tools_reach_the_api_when_bound_to_a_lan_address_behind_a_key(monkeypatc
     monkeypatch.setenv("OMNIVOICE_API_KEY", "k" * 40)
     monkeypatch.delenv("OMNIVOICE_API_URL", raising=False)
     with TestClient(
-        app_with_spa, base_url="http://127.0.0.1:3900", follow_redirects=False,
+        app_with_spa, base_url="http://127.0.0.1:5023", follow_redirects=False,
         client=("127.0.0.1", 50000),  # the agent itself is local
     ) as client:
         headers = dict(HEADERS)

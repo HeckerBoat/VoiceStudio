@@ -1,4 +1,3 @@
-import { SetupGate } from './setup-gate';
 import { ReportBug } from './report-bug';
 import { CrashDetails } from './crash-details';
 import {
@@ -151,7 +150,7 @@ export function BackendGate({ children, repairDock }: BackendGateProps) {
   if (status.stage === 'ready' || busy)
     return (
       <div className="contents">
-        <SetupGate>{children}</SetupGate>
+        {children}
       </div>
     );
 
@@ -599,7 +598,7 @@ export function BackendGate({ children, repairDock }: BackendGateProps) {
   if (recovering)
     return (
       <div className="contents">
-        <SetupGate>{children}</SetupGate>
+        {children}
         {gate}
       </div>
     );

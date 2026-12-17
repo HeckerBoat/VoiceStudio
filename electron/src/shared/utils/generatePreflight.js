@@ -72,59 +72,13 @@ export function _resetPreflight() {
   warned.clear();
 }
 
-// Mirrors the backend's own definition of "past short": generate_timeout_for()
-// in services/model_manager.py gives the first 1200 characters the flat budget
-// and only then starts extending it. Below this the job is inside the budget
-// the backend considers generous; above it, on a CPU-class host, it is the
-// shape that times out. Keep the two in sync.
-const LONG_TEXT_CHARS = 1200;
-
-// The engines the backend's own timeout message names as CPU-tuned
-// (model_manager.py: "OmniVoice GGUF and Supertonic-3 are CPU-tuned"). Telling
-// someone already running one of these to "try a CPU-tuned engine" is advice
-// to switch to what they are using (Greptile P1) — they get the same warning
-// without the self-referential suggestion.
-const CPU_TUNED_ENGINES = new Set(['omnivoice-gguf', 'supertonic3']);
-
-/**
- * A CPU-only host is a BENIGN routing verdict — nothing is misconfigured, so
- * routingNotice() correctly stays silent. But "nothing is wrong" and "this will
- * finish in time" are different claims: #1299 and #1260 are CPU hosts that hit
- * the 300s budget on long text and got no warning at all, because the
- * under-provisioned-GPU check does not apply to them.
- *
- * MPS (Apple Silicon) gets its own branch for the same reason (#1787/#1778):
- * `generate_timeout_s()` in model_manager.py gives MPS the GPU-family budget,
- * not the CPU one, so a long render there can legitimately exceed it too —
- * the class of report is identical to the CPU case, just a different device.
- *
- * Only fires past the backend's own long-text threshold, so ordinary sentences
- * on a slower device stay quiet.
- */
-function warnIfLongTextOnSlowDevice(active, entry, text) {
-  const onCpu = entry?.routing_status === 'cpu_only' || entry?.effective_device === 'cpu';
-  const onMps = !onCpu && entry?.effective_device === 'mps';
-  if ((!onCpu && !onMps) || (text || '').length <= LONG_TEXT_CHARS) return;
-
-  const key = `${active}|${onCpu ? 'cpu' : 'mps'}-long-text`;
-  if (warned.has(key)) return;
-  warned.add(key);
-
-  const i18nKey = onMps
-    ? 'engines.mpsLongText'
-    : CPU_TUNED_ENGINES.has(active)
-      ? 'engines.cpuLongTextTuned'
-      : 'engines.cpuLongText';
-  toast(i18next.t(i18nKey, { engine: active }), {
-    id: `${onCpu ? 'cpu' : 'mps'}-long-text-${active}`,
-    icon: '⏳',
-    duration: 12000,
-  });
-}
-
 /**
  * Fire-and-forget. Never throws, never blocks the synth: an engine list we
  * could not fetch is a reason to stay quiet, not a reason to fail a generate.
+ *
+ * A long text on a slow device is deliberately NOT warned about any more: the
+ * compute-time budget was removed (owner decision, 2026-12-15), so there is no
+ * time budget left for long text to exceed.
  */
 export async function warnIfEngineUnderProvisioned(text = '') {
   try {
@@ -134,10 +88,7 @@ export async function warnIfEngineUnderProvisioned(text = '') {
     if (!active) return;
     const entry = (tts.backends || []).find((b) => b.id === active);
     const notice = routingNotice(entry);
-    if (!notice) {
-      warnIfLongTextOnSlowDevice(active, entry, text);
-      return;
-    }
+    if (!notice) return;
 
     const key = `${active}|${notice.reason}`;
     if (warned.has(key)) return;

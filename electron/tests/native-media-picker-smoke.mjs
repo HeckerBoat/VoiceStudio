@@ -14,7 +14,7 @@ const executable =
         'electron/node_modules/electron/dist',
         process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron',
       );
-const backend = process.env.VOICESTUDIO_BACKEND_URL || 'http://127.0.0.1:3900';
+const backend = process.env.VOICESTUDIO_BACKEND_URL || 'http://127.0.0.1:5023';
 const [infoResponse, toolsResponse] = await Promise.all([
   fetch(`${backend}/system/info`),
   fetch(`${backend}/media-tools/status`),

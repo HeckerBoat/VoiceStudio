@@ -85,10 +85,10 @@ try {
   );
 } finally {
   for (const profileId of profileIds)
-    await page.request.delete('http://127.0.0.1:3900/profiles/' + encodeURIComponent(profileId));
+    await page.request.delete('http://127.0.0.1:5023/profiles/' + encodeURIComponent(profileId));
   if (voiceId)
     await page.request.delete(
-      'http://127.0.0.1:3900/gallery/voices/' + encodeURIComponent(voiceId),
+      'http://127.0.0.1:5023/gallery/voices/' + encodeURIComponent(voiceId),
     );
   await browser.close();
 }

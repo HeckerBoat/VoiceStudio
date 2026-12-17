@@ -37,6 +37,8 @@ Engine availability depends on installed models, hardware, and configured provid
 - **Confucius4-TTS** — [Guide](engines/confucius4-tts.md)
 - pockettts
 - audiocpp — [Guide](engines/audio-cpp.md)
+- **Phonon (Gradium)** — on-device 24 kHz, CPU — [Guide](engines/phonon.md)
+- **M5-TTS (ASLP)** — 50M LM, zero-shot clone, 24 kHz — [Guide](engines/m5-tts.md)
 
 ## Transcription
 

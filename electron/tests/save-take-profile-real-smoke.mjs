@@ -1,4 +1,4 @@
-﻿import { chromium } from 'playwright';
+import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const page = await browser.newPage();
@@ -8,7 +8,7 @@ const name = 'Saved take fixture ' + Date.now();
 let takeId;
 let profileId;
 try {
-  const generated = await page.request.post('http://127.0.0.1:3900/generate', {
+  const generated = await page.request.post('http://127.0.0.1:5023/generate', {
     timeout: 120000,
     multipart: {
       text: 'This is a saved voice sample.',
@@ -20,7 +20,7 @@ try {
   });
   assert.equal(generated.status(), 200);
   takeId = generated.headers()['x-audio-id'];
-  const history = await (await page.request.get('http://127.0.0.1:3900/history')).json();
+  const history = await (await page.request.get('http://127.0.0.1:5023/history')).json();
   const item = history.find((take) => take.id === takeId);
   assert.ok(item);
   await page.goto(ui + '/#/clone');
@@ -55,7 +55,7 @@ try {
     'Real generated take saved as a profile with take metadata; active script/voice/settings unchanged.',
   );
 } finally {
-  if (profileId) await page.request.delete('http://127.0.0.1:3900/profiles/' + profileId);
-  if (takeId) await page.request.delete('http://127.0.0.1:3900/history/' + takeId);
+  if (profileId) await page.request.delete('http://127.0.0.1:5023/profiles/' + profileId);
+  if (takeId) await page.request.delete('http://127.0.0.1:5023/history/' + takeId);
   await browser.close();
 }

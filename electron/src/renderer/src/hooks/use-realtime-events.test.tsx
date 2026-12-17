@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { RealtimeEventSync } from './use-realtime-events';
 
 const mocks = vi.hoisted(() => ({
-  websocketUrl: vi.fn().mockResolvedValue('ws://127.0.0.1:3900/ws/events'),
+  websocketUrl: vi.fn().mockResolvedValue('ws://127.0.0.1:5023/ws/events'),
   bridge: true,
   remote: true,
 }));
@@ -15,7 +15,7 @@ vi.mock('@/components/bridge', () => ({
 vi.mock('@/hooks/use-backend-status', () => ({
   useBackendStatus: () => ({
     stage: 'ready',
-    baseUrl: 'http://127.0.0.1:3900',
+    baseUrl: 'http://127.0.0.1:5023',
     remote: mocks.remote,
   }),
 }));

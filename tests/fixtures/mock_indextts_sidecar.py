@@ -21,6 +21,10 @@ Op flow (subset of production):
     5. parent → {"op": "probe_env"} (test-only) → emit
        {"op": "probe_env_result", "keys": {HF_TOKEN, HF_HOME,
         HF_ENDPOINT, HF_HUB_CACHE}}
+    6. parent → {"op": "synthesize", "text": "...__cuda_fault__..."} while
+       ``OMNIVOICE_INDEXTTS_FP16`` is on → emit the production fatal
+       accelerator-context frame and exit 1, like the real sidecar after a
+       lost CUDA context.
 
 The audio frame includes ``forwarded_kwargs`` so the parent test can
 assert that emotion/duration kwargs survived the JSON round-trip.
@@ -113,6 +117,36 @@ def main() -> int:
             if op == "ping":
                 _send(stdout, {"op": "pong"})
             elif op == "synthesize":
+                # Simulated accelerator-context loss: the real sidecar emits a
+                # fatal error frame and exits, because a lost CUDA context can
+                # never infer again. Gated on full precision so a test can prove
+                # the retry reached the sidecar with OMNIVOICE_INDEXTTS_FP16=0.
+                text = str(msg.get("text", ""))
+                if "__cuda_fault__" in text and (
+                    os.environ.get("OMNIVOICE_INDEXTTS_FP16", "1") == "1"
+                ):
+                    frame = {
+                        "op": "error",
+                        "stage": "synthesize",
+                        "message": (
+                            "AcceleratorError: CUDA error: unknown error CUDA kernel "
+                            "errors might be asynchronously reported at some other API "
+                            "call"
+                        ),
+                    }
+                    if "__unflagged__" not in text:
+                        frame["fatal"] = True
+                        frame["fatal_reason"] = "accelerator_context_lost"
+                    _send(stdout, frame)
+                    if "__wedged__" in text:
+                        # A sidecar that cannot retire itself after the fault
+                        # (a driver call that never returns). The parent has to
+                        # kill it instead of dispatching to it again.
+                        while True:
+                            follow_up = _recv(stdin)
+                            if follow_up is None or follow_up.get("op") == "shutdown":
+                                return 0
+                    return 1
                 pcm_b64, n_samples = _sine_pcm_b64(SAMPLE_RATE)
                 # Echo back the kwargs so the test can assert they were
                 # forwarded through the parent's emotion arbitration.

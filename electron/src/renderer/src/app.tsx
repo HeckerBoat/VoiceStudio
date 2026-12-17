@@ -12,7 +12,6 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { toast } from 'sonner';
 import { AnalyticsConsentBanner, AnalyticsRuntime } from '@/components/analytics-consent';
 import { getBridge } from '@/components/bridge';
-import { FirstSoundHandoff } from '@/components/first-sound-handoff';
 import { stepAppearanceScale } from '@/hooks/use-appearance';
 import { recordRouteBreadcrumb } from '@/lib/report-breadcrumb';
 import { ModelInstallSync } from '@/hooks/use-model-install-sync';
@@ -21,6 +20,7 @@ import { GenerateBudgetSync } from '@/hooks/use-generate-budget-sync';
 import { runRendererTask } from '@/lib/global-error-recovery';
 import { WebAuthGate } from '@/components/web-auth-gate';
 import { ModelLicenceGate } from '@/features/settings/model-licence-acceptance';
+import { QueueDockGroup } from '@/components/preprocess-queue-dock';
 
 const notifiedUpdates = new Set<string>();
 
@@ -123,9 +123,9 @@ export function App() {
           <AnalyticsRuntime />
           <AnalyticsConsentBanner />
           <GenerationProvider>
-            <FirstSoundHandoff />
             <TooltipProvider>
               <RouterProvider router={router} />
+              <QueueDockGroup />
               <ModelLicenceGate />
               <Toaster richColors position="bottom-right" />
             </TooltipProvider>

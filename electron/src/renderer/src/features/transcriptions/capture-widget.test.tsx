@@ -37,7 +37,7 @@ vi.mock('@/hooks/use-backend-status', () => ({
     // Subscribing is what makes a stage change re-render the widget, which is
     // the entire mechanism the regression depended on.
     useSyncExternalStore(backendStore.subscribe, backendStore.get, backendStore.get);
-    return { stage: backendStore.get(), baseUrl: 'http://127.0.0.1:3900' };
+    return { stage: backendStore.get(), baseUrl: 'http://127.0.0.1:5023' };
   },
 }));
 

@@ -51,8 +51,7 @@ const bridge: VoiceStudioBridge = {
     download: () => ipcRenderer.invoke('updates:download') as Promise<UpdateState>,
     dismiss: () => ipcRenderer.invoke('updates:dismiss') as Promise<UpdateState>,
     install: () => ipcRenderer.invoke('updates:install') as Promise<void>,
-    listReleases: () =>
-      ipcRenderer.invoke('updates:listReleases') as Promise<UpdateReleaseInfo[]>,
+    listReleases: () => ipcRenderer.invoke('updates:listReleases') as Promise<UpdateReleaseInfo[]>,
     onState: (cb) => subscribe<UpdateState>('updates:state', cb),
   },
   watch: {
@@ -133,6 +132,10 @@ const bridge: VoiceStudioBridge = {
     extractScript: (input) => ipcRenderer.invoke('files:extractScript', input) as Promise<string>,
     saveAudio: (req: SaveAudioRequest) =>
       ipcRenderer.invoke('files:saveAudio', req) as Promise<SaveAudioResult>,
+    chooseDirectory: (title) => ipcRenderer.invoke('files:chooseDirectory', title),
+    saveAudioToDirectory: (req) =>
+      ipcRenderer.invoke('files:saveAudioToDirectory', req) as Promise<SaveAudioResult>,
+    deletePath: (req) => ipcRenderer.invoke('files:deletePath', req) as Promise<boolean>,
     saveData: (req) => ipcRenderer.invoke('files:saveData', req) as Promise<SaveAudioResult>,
     revealPath: (path) => ipcRenderer.invoke('files:revealPath', path) as Promise<void>,
     openExternal: (url) => ipcRenderer.invoke('files:openExternal', url) as Promise<void>,

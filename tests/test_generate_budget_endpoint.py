@@ -1,4 +1,4 @@
-"""GET /generate/budget reports the active budgets the UI backstop must outlast."""
+"""GET /generate/budget reports the bounds the UI backstop must outlast."""
 from __future__ import annotations
 
 import re
@@ -16,15 +16,14 @@ def test_reported_keys_are_ones_the_client_reads():
     assert reported == set(re.findall(r"'(\w+)'", client))
 
 
-def test_operator_overrides_are_reported(monkeypatch):
+def test_the_only_execution_bound_is_the_wedge_cap(monkeypatch):
     from services import model_manager
 
     monkeypatch.setattr(model_manager, "GPU_QUEUE_TIMEOUT_S", 7200.0)
-    monkeypatch.setattr(model_manager, "CPU_JOB_TIMEOUT_S", 4000.0)
     monkeypatch.setenv("OMNIVOICE_MODEL_LOAD_TIMEOUT", "9000")
     budget = model_manager.generate_budget_s()
     assert budget["queueWait"] == 7200.0
-    assert budget["executionBase"] >= 4000.0
+    assert budget["executionBase"] == model_manager.JOB_WEDGE_CAP_S
     assert budget["modelLoad"] == 9000.0
 
 

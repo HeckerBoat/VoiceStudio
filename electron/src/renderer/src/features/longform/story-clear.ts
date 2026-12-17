@@ -1,8 +1,28 @@
 import type { Draft, Mode } from './longform-session';
 
-/** What "Clear script" empties: every Stories line (cast kept) or the Audiobook manuscript. */
-export function clearedScriptPatch(mode: Mode): Partial<Draft> {
-  return mode === 'audiobook' ? { script: '' } : { lines: [], importText: '' };
+/**
+ * What "Clear script" empties: every Stories line (cast kept) or the Audiobook
+ * manuscript, plus the last render's output — the chapter list / cached & failed
+ * chapter notes rendered below the editor would otherwise linger and describe a
+ * manuscript the user just deleted. Mirrors loadDubIntoStories, which drops the
+ * same output fields when it replaces the script.
+ */
+const clearedOutput = {
+  output: '',
+  outputScript: '',
+  outputChapters: [],
+  outputCachedChapters: 0,
+  outputFailedChapters: 0,
+};
+
+export function clearedScriptPatch(mode: Mode, clearOutputFileName = false): Partial<Draft> {
+  return mode === 'audiobook'
+    ? {
+        script: '',
+        ...(clearOutputFileName ? { outputFileName: '' } : {}),
+        ...clearedOutput,
+      }
+    : { lines: [], importText: '', ...clearedOutput };
 }
 
 /**

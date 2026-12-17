@@ -4,17 +4,27 @@ import {
   BookOpenTextIcon,
   FileAudioIcon,
   FingerprintIcon,
+  FolderUpIcon,
   ImportIcon,
   LanguagesIcon,
+  SearchIcon,
   Trash2Icon,
 } from 'lucide-react';
+import { filterMarkdownFiles } from './preprocess-queue';
+import {
+  consumePendingRequest,
+  pendingQueueStore,
+  setPendingFiles,
+  setPendingLocked,
+  shiftPendingFile,
+  type PendingQueueRequest,
+} from '@/lib/preprocess-queue';
+import { useStore } from '@tanstack/react-store';
 import { AudioLinesIcon } from 'lucide-react';
 import { SecondarySidebar } from '@/components/workspace-sidebar';
 import { WorkspaceHeader } from '@/components/app-shell/workspace-header';
 import { PipelineFailure } from '@/components/pipeline-failure';
 import { importToText } from '@shared/utils/importStory';
-import { cueSheetFor } from './cue-sheet';
-import { saveLocalFile } from '@/lib/local-export';
 import { StoryCast, StoryEditor } from './story-editor';
 import { clearedScriptPatch, scriptSize } from './story-clear';
 import { ConfirmDialog } from '../clone/confirm-dialog';
@@ -33,29 +43,34 @@ import {
   validateScript,
 } from '@shared/utils/audiobookScript';
 import { BookSettings } from './book-settings';
+import { OutputSettings } from './output-settings';
 import { duplicateWords } from './book-options';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { DownloadIcon, ListIcon, SparklesIcon } from 'lucide-react';
+import { DownloadIcon, SparklesIcon } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WaveformPlayer } from '@/components/waveform-player';
 import { SyncedAudiobookPlayer } from './synced-audiobook-player';
 import { GeneratePanel } from './generate-panel';
-import { generateBlocker } from './generate-blocker';
+import { generateBlocker, longformEditorLocked } from './generate-blocker';
 import { EngineNotice } from '@/components/engine-notice';
 import { ValidationWarnings, type ScriptWarning } from './validation-warnings';
 import { getBridge } from '@/components/bridge';
 import { useProfiles } from '@/hooks/use-profiles';
 import { apiJson, apiPath, describeError } from '@/lib/api/client';
+import { enqueueTask } from '@/lib/task-queue';
+import { tr } from '@/lib/i18n-text';
+import { toast } from 'sonner';
 import { saveExport } from '@/lib/export-history';
 import { EngineLanguagePicker } from '@/features/clone/engine-language-picker';
 import { LANG_CODES } from '@shared/utils/languages';
 import {
   editLongform,
   dismissLongformError,
+  resetLongformStatus,
+  renderBody,
   renderLongform,
   stopLongform,
   useLongformSession,
@@ -64,13 +79,7 @@ import {
 } from './longform-session';
 import { SAMPLE_AUDIOBOOK_SCRIPT } from '@shared/data/sampleAudiobook';
 import { useTtsReadiness } from '@/hooks/use-tts-readiness';
-interface Recovery {
-  job_id: string;
-  type: string;
-  title: string;
-  chapters_done: number;
-  total_chapters: number;
-}
+import { comparePinyin, matchPinyin } from '@/lib/pinyin';
 export function LongformPage({ mode }: { mode: Mode }) {
   const { t } = useTranslation();
   const session = useLongformSession();
@@ -82,21 +91,26 @@ export function LongformPage({ mode }: { mode: Mode }) {
   const names = useMemo(() => parseCastNames(text), [text]);
   const stats = useMemo(() => scriptStats(text), [text]);
   const { data: profiles = [] } = useProfiles();
+  const [voiceSearch, setVoiceSearch] = useState('');
+  // Default-voice picker: sort profiles by pinyin and optionally filter by the
+  // search box (Chinese name, pinyin, or initials).
+  const visibleProfiles = useMemo(() => {
+    const sorted = [...profiles].sort((a, b) => comparePinyin(a.name, b.name));
+    const q = voiceSearch.trim();
+    if (!q) return sorted;
+    return sorted.filter((p) => matchPinyin(p.name, q));
+  }, [profiles, voiceSearch]);
   const [importing, setImporting] = useState(false);
+  // 批量导入文件夹（待处理队列）的 .md 文件放在模块级 Store 里，悬浮列表挂在
+  // App 根部：切换页面不会消失，回来时这一页继续消费剩下的文件。
+  const pendingRequest = useStore(pendingQueueStore, (state) => state.request);
   const [localError, setLocalError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [warningsDismissed, setWarningsDismissed] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const audiobookInput = useRef<HTMLTextAreaElement>(null);
-  const locked = !!session.active || importing;
+  const locked = longformEditorLocked(mode, session.active, importing);
   const scriptLines = scriptSize(mode, draft);
-  const query = useQuery({
-    queryKey: ['longform-recovery'],
-    queryFn: ({ signal }) => apiJson<{ jobs: Recovery[] }>('/audiobook/jobs', { signal }),
-  });
-  useEffect(() => {
-    if (!session.active) void query.refetch();
-  }, [session.active]);
   const set = (value: Parameters<typeof editLongform>[1]) => editLongform(mode, value);
   const usable =
     mode === 'audiobook'
@@ -132,14 +146,64 @@ export function LongformPage({ mode }: { mode: Mode }) {
     tts: ttsBlocker,
     usable,
     voicesReady,
+    outputFileName: draft.outputFileName,
     duplicateLexicon: duplicateWords(draft.lexicon),
   });
+  const generate = () => {
+    if (mode !== 'audiobook') {
+      void renderLongform(mode);
+      return;
+    }
+    // The audiobook render is a long job: hand it to the task queue instead of
+    // locking the editor, so the button stays highlighted and more work can be
+    // prepared while chapters render in the background.
+    const config = {
+      ...(renderBody('audiobook', draft) as Record<string, unknown>),
+      mode: 'audiobook' as const,
+      text: draft.script,
+    };
+    const result = enqueueTask({
+      kind: 'audiobook',
+      config,
+      name: draft.title.trim() || undefined,
+      outputFileName: draft.outputFileName.trim() || draft.title.trim() || undefined,
+      outputDir: draft.outputDir.trim() || undefined,
+      outputDirBookmark: draft.outputDirBookmark || undefined,
+    });
+    // Rule §33: queueing is silent (the dock row is the feedback); a duplicate
+    // is the only case that still warns.
+    if (result === 'duplicate') {
+      toast.warning(tr('taskQueue.duplicate'));
+      return;
+    }
+    // 任务自带一份脚本快照，编辑器可以立刻清空 —— 无需二次确认，队列行就是
+    // 反馈。在批量导入文件夹的流程里，已确认的脚本进任务队列后，待处理队列的
+    // 下一个 .md 会载入编辑器等待确认，直到文件夹里的文件全部入队。
+    const next = shiftPendingFile();
+    if (next) {
+      void importFile(next);
+    } else {
+      set(clearedScriptPatch(mode, true));
+    }
+    resetLongformStatus();
+  };
+  // 跳过编辑器里的当前文件：不进任务队列，待处理队列的下一个 .md 直接覆盖
+  // 编辑器 —— 与「创建有声读物」同一套循环，只是不渲染；最后一个也跳过时批次结束。
+  const skipCurrent = () => {
+    const next = shiftPendingFile();
+    if (next) {
+      void importFile(next);
+    } else {
+      set(clearedScriptPatch(mode));
+    }
+    resetLongformStatus();
+  };
   const generatePanel = (
     <GeneratePanel
       mode={mode}
       session={session}
       blocker={blocker}
-      onGenerate={() => void renderLongform(mode)}
+      onGenerate={generate}
       onStop={stopLongform}
     />
   );
@@ -158,16 +222,37 @@ export function LongformPage({ mode }: { mode: Mode }) {
           method: 'POST',
           body,
         });
-        text = data.text;
+        // The server chapterizes a .md manuscript but keeps its Markdown
+        // formatting; the editor shows — and the engine speaks — plain text.
+        text = importToText(file.name, data.text);
       }
       if (mode === 'stories' && importEpoch !== storiesImportEpoch.current) return;
-      set(mode === 'audiobook' ? { script: text } : { importText: text });
+      // The imported script's file name (extension stripped) names the output
+      // file too, so a batch of scripts does not all render to the same title.
+      const stem = file.name.replace(/\.[^.]+$/, '').trim();
+      if (mode === 'audiobook') {
+        set({ script: text, ...(stem ? { outputFileName: stem } : {}) });
+      } else {
+        set({ importText: text, ...(stem ? { outputFileName: stem } : {}) });
+      }
     } catch (cause) {
       if (mode === 'stories' && importEpoch !== storiesImportEpoch.current) return;
       setLocalError(describeError(cause));
     } finally {
       setImporting(false);
     }
+  };
+  // Batch Markdown import (multi-select or folder): keep the extra .md files
+  // in the shared preprocess queue (floating dock, survives page switches) and
+  // load the first one into the editor right away; the rest wait for their turn.
+  const importMarkdownBatch = (fileList: File[]) => {
+    const mdFiles = filterMarkdownFiles(fileList);
+    if (!mdFiles.length) {
+      toast.warning(tr('audiobook.queue_no_md'));
+      return;
+    }
+    setPendingFiles(mdFiles.slice(1));
+    void importFile(mdFiles[0]);
   };
   const download = async () => {
     setExporting(true);
@@ -188,25 +273,22 @@ export function LongformPage({ mode }: { mode: Mode }) {
       setExporting(false);
     }
   };
-  // The m4b embeds its chapters, but mp3 has no portable way to carry them, and
-  // players, podcast hosts and show-notes want the timestamps as text. What
-  // belongs in the sheet is decided in cue-sheet.ts; this only saves it.
-  const cueSheet = cueSheetFor(draft.outputChapters, draft.output, (n) =>
-    t('audiobook.chapter_n', { n }),
-  );
-  const downloadCueSheet = async () => {
-    if (!cueSheet) return;
-    setLocalError(null);
-    try {
-      // Native save dialog under Electron, like every other local export.
-      await saveLocalFile(
-        new Blob([cueSheet.body], { type: 'text/plain;charset=utf-8' }),
-        cueSheet.filename,
-      );
-    } catch (cause) {
-      setLocalError(describeError(cause));
-    }
+  // 悬浮待处理列表的按钮状态跟随本页（导入/合成中禁用）；离开本页时解除，
+  // 否则列表按钮会一直停在灰色不可用状态。
+  useEffect(() => setPendingLocked(locked), [locked]);
+  useEffect(() => () => setPendingLocked(false), []);
+  // 悬浮列表的点击意图在这里执行：列表挂在 App 根部，用户可能在其它页面点击，
+  // 意图先记在 Store 里，本页重新挂载后立刻处理，不用再点一次。
+  const runPendingRequest = useRef<(request: PendingQueueRequest) => void>(() => {});
+  runPendingRequest.current = (request) => {
+    if (request.kind === 'skip') skipCurrent();
+    else void importFile(request.file);
   };
+  useEffect(() => {
+    if (mode !== 'audiobook' || !pendingRequest) return;
+    consumePendingRequest();
+    runPendingRequest.current(pendingRequest);
+  }, [mode, pendingRequest]);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <WorkspaceHeader>
@@ -251,7 +333,19 @@ export function LongformPage({ mode }: { mode: Mode }) {
               {!profiles.length && (
                 <p className="text-xs text-muted-foreground">{t('stories.noProfiles')}</p>
               )}
-              {profiles.map((profile) => (
+              {profiles.length > 0 && (
+                <div className="relative mb-1">
+                  <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={voiceSearch}
+                    onChange={(e) => setVoiceSearch(e.target.value)}
+                    placeholder={t('audiobook.voice_search')}
+                    className="pl-8"
+                    aria-label={t('audiobook.voice_search')}
+                  />
+                </div>
+              )}
+              {visibleProfiles.map((profile) => (
                 <Button
                   key={profile.id}
                   variant={draft.voice === profile.id ? 'secondary' : 'ghost'}
@@ -263,6 +357,9 @@ export function LongformPage({ mode }: { mode: Mode }) {
                   <span className="truncate">{profile.name}</span>
                 </Button>
               ))}
+              {visibleProfiles.length === 0 && voiceSearch.trim() && (
+                <p className="text-xs text-muted-foreground">{t('audiobook.cast_search_empty')}</p>
+              )}
             </div>
             {mode === 'stories' && <StorySpeed draft={draft} disabled={locked} onChange={set} />}
             <div className="space-y-2">
@@ -297,6 +394,7 @@ export function LongformPage({ mode }: { mode: Mode }) {
               </div>
             </div>
           </div>
+          <OutputSettings draft={draft} disabled={locked} onChange={set} />
           {mode === 'stories' && (
             <StoryCast draft={draft} profiles={profiles} disabled={locked} onChange={set} />
           )}
@@ -336,28 +434,6 @@ export function LongformPage({ mode }: { mode: Mode }) {
             onChange={set}
             onBusy={setImporting}
           />
-          {(query.data?.jobs || [])
-            .filter((job) => job.type === (mode === 'stories' ? 'longform' : 'audiobook'))
-            .map((job) => (
-              <div key={job.job_id} className="space-y-2 border-t border-border/50 pt-4 text-xs">
-                <h2 className="font-medium">{t('audiobook.recovery_title')}</h2>
-                <p>{job.title || t('audiobook.untitled')}</p>
-                <p>
-                  {t('audiobook.recovery_progress', {
-                    done: job.chapters_done,
-                    total: job.total_chapters,
-                  })}
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={locked || ttsBlocker !== null}
-                  onClick={() => void renderLongform(mode, job.job_id)}
-                >
-                  {t('common.resume')}
-                </Button>
-              </div>
-            ))}
         </SecondarySidebar>
         <section className="flex min-w-0 flex-1 flex-col overflow-y-auto">
           <div className="mx-auto flex w-full max-w-6xl min-h-0 flex-1 flex-col gap-4 px-6 py-5">
@@ -379,14 +455,38 @@ export function LongformPage({ mode }: { mode: Mode }) {
                     mode === 'stories' ? '.txt,.md,.srt,.vtt,.epub,.pdf' : '.txt,.md,.epub,.pdf'
                   }
                   disabled={locked}
+                  multiple={mode === 'audiobook'}
                   className="sr-only"
                   onChange={(e) => {
-                    const file = e.target.files?.[0];
+                    const files = Array.from(e.target.files ?? []);
                     e.target.value = '';
-                    if (file) void importFile(file);
+                    if (mode === 'audiobook' && files.length > 1) importMarkdownBatch(files);
+                    else if (files[0]) void importFile(files[0]);
                   }}
                 />
               </label>
+              {mode === 'audiobook' && (
+                <label className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                  <FolderUpIcon />
+                  {t('audiobook.import_folder')}
+                  <input
+                    aria-label={t('audiobook.import_folder')}
+                    type="file"
+                    multiple
+                    disabled={locked}
+                    className="sr-only"
+                    {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+                    onChange={(e) => {
+                      // Snapshot BEFORE clearing the input: `value = ''` empties
+                      // the live FileList in place, so a held reference would
+                      // read as length 0 and the folder import would no-op.
+                      const folderFiles = Array.from(e.target.files ?? []);
+                      e.target.value = '';
+                      if (folderFiles.length) importMarkdownBatch(folderFiles);
+                    }}
+                  />
+                </label>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
@@ -407,7 +507,10 @@ export function LongformPage({ mode }: { mode: Mode }) {
                     : t('stories.clearConfirm', { count: scriptLines })
                 }
                 confirmLabel={t('stories.clearScript')}
-                onConfirm={() => set(clearedScriptPatch(mode))}
+                onConfirm={() => {
+                  set(clearedScriptPatch(mode));
+                  resetLongformStatus();
+                }}
               />
               {mode === 'audiobook' && !draft.script.trim() && (
                 <Button
@@ -512,12 +615,6 @@ export function LongformPage({ mode }: { mode: Mode }) {
                     )}
                   </div>
                   <div className="flex items-center gap-1">
-                    {cueSheet && (
-                      <Button variant="ghost" size="sm" onClick={() => void downloadCueSheet()}>
-                        <ListIcon />
-                        {t('audiobook.download_cues')}
-                      </Button>
-                    )}
                     <Button
                       variant="ghost"
                       size="sm"
@@ -532,8 +629,6 @@ export function LongformPage({ mode }: { mode: Mode }) {
                 {mode === 'audiobook' ? (
                   <SyncedAudiobookPlayer
                     src={apiPath('/audio/' + encodeURIComponent(draft.output))}
-                    script={draft.outputScript}
-                    chapters={draft.outputChapters}
                   />
                 ) : (
                   <WaveformPlayer

@@ -14,7 +14,7 @@ from core.spa_inject import inject_api_base, is_valid_public_api_base
 
 def test_valid_public_api_base_accepts_http_urls():
     assert is_valid_public_api_base("https://api.example.com")
-    assert is_valid_public_api_base("http://10.0.0.5:3900")
+    assert is_valid_public_api_base("http://10.0.0.5:5023")
     assert is_valid_public_api_base("https://voice.example.com/api")
 
 
@@ -35,8 +35,8 @@ def test_inject_api_base_into_head():
 
 
 def test_inject_api_base_prepends_when_no_head():
-    out = inject_api_base("<body>x</body>", "http://10.0.0.5:3900")
-    assert out.startswith('<script>window.__OMNIVOICE_API_BASE__="http://10.0.0.5:3900";</script>')
+    out = inject_api_base("<body>x</body>", "http://10.0.0.5:5023")
+    assert out.startswith('<script>window.__OMNIVOICE_API_BASE__="http://10.0.0.5:5023";</script>')
 
 
 def test_inject_api_base_json_encodes_value():

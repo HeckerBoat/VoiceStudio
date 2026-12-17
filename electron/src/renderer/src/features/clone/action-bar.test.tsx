@@ -165,19 +165,28 @@ describe('ActionBar', () => {
     expect(button).toHaveTextContent('↵');
   });
 
-  it('keeps the action fixed while showing the real model-loading phase and progress', () => {
+  it('keeps the composer ready while the queue runs a clone task', () => {
     Object.assign(runtime, {
       isGenerating: true,
       elapsedSeconds: 3.4,
-      stage: 'loading',
+      progress: 40,
+      stage: 'receiving',
       modelStage: 'compiling',
       modelProgress: 62,
     });
     render(<ActionBar />);
 
-    expect(screen.getByRole('button', { name: 'Optimizing model…' })).toHaveClass('w-60');
-    expect(screen.getByText('62% · 3.4s')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '62');
+    // Progress/status/cancel belong to the task queue dock, so the page's
+    // primary action keeps its label, stays clickable and enqueues again.
+    const button = screen.getByRole('button', { name: 'Synthesize audio' });
+    expect(button).toHaveClass('w-60');
+    expect(button).toBeEnabled();
+    expect(button).toHaveTextContent('Synthesize audio');
+    expect(button).not.toHaveAttribute('aria-busy');
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel generation' })).not.toBeInTheDocument();
+    fireEvent.click(button);
+    expect(generate).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -101,11 +101,11 @@ None of them are required — the defaults are chosen for the common case.
 | `OMNIVOICE_UNIFIED_OFFLOAD_HEADROOM_GB` | `6` | On unified memory (Apple Silicon): if free RAM is below this when a dub needs the transcription model, the TTS model is fully released first (it reloads on the next generation). Raise to be more aggressive about freeing, lower on 32 GB+ machines to avoid the reload. |
 | `OMNIVOICE_INDEXTTS_FP16` | `1` | IndexTTS half-precision. Leave on. On ROCm the bfloat16 claim is verified with a tiny test matmul in a child process first: GPUs whose rocBLAS crashes on bf16 load fp32 automatically instead of segfaulting the sidecar. Set `0` to force fp32 outright. |
 | `OMNIVOICE_ASR_VRAM_PREFLIGHT` | `1` | Downgrade transcription precision instead of crashing when VRAM is short (CUDA). Leave on. |
-| `OMNIVOICE_GENERATE_TIMEOUT_S` | `300` | Abandon a generation after this many seconds **of actual compute** on an accelerated (GPU-family) host — the clock starts when a worker picks the job up, never while it waits in line. It's a floor, not a ceiling: the budget grows with the text (+1 s per 40 characters past the first 1200), so long inputs rarely need this raised. A **CUDA or ROCm** GPU with less dedicated VRAM than the engine declares it needs is the exception — it pages to system RAM and renders slower than the same machine's CPU, so it floors at `OMNIVOICE_CPU_GENERATE_TIMEOUT_S` below instead. Apple Silicon (MPS) is not included: its reported VRAM is a heuristic over a *unified* memory pool, not a dedicated one, so there is no comparable floor to measure it against. Setting **this** var explicitly turns that off — an explicit value here is the base on every device, under-provisioned or not, so lowering it to fail fast still works. Also settable from **Settings → Performance & Device → Compute-time budget** (persists to `prefs.json`; takes effect on the next backend restart, same as `OMNIVOICE_DEVICE` above). |
-| `OMNIVOICE_CPU_GENERATE_TIMEOUT_S` | `600` | Same budget, for hosts that render on the CPU — correct CPU synthesis legitimately takes longer than the accelerated floor, so it gets its own, higher one. It is also the floor a CUDA/ROCm GPU below the engine's declared VRAM floor gets, since that is the performance class it actually falls into. An explicit value here always governs CPU-family generation, independent of `OMNIVOICE_GENERATE_TIMEOUT_S` above — that var only doubles as a CPU floor when *this* one is left unset (a legacy shortcut: setting only `OMNIVOICE_GENERATE_TIMEOUT_S` lowers the watchdog everywhere with one var). Also settable from **Settings → Performance & Device**, which flags a row an external env var is already shadowing instead of claiming a save will apply. |
 | `OMNIVOICE_ENGINE_IMPORT_PROBE_TIMEOUT_S` | `60` | How long to wait while checking that a sidecar engine's virtualenv can import the engine. Only affects how quickly a *broken* venv is ruled out — a probe that runs out of time is treated as "unproven", and the venv is used anyway, so a slow machine is never told its engine is missing. Per-engine override: `OMNIVOICE_INDEXTTS_IMPORT_PROBE_TIMEOUT_S` (and the same shape for `CONFUCIUS4`, `DOTS_TTS`, `MOSS_TTS_V15`). |
 | `OMNIVOICE_GPU_QUEUE_TIMEOUT_S` | `1800` | How long a job may sit in the GPU queue before it's reported as a saturated pool (a retryable condition — nothing ran). Waiting is normal on 1-worker machines; lower this only if you'd rather fail fast than queue. |
 | `OMNIVOICE_PROGRESS_EXTENSION_CAP_S` | `1800` | Extra time a job that keeps reporting progress (a model download heartbeat, a finished chunk) may run past its budget — the larger of this and three times the job's own budget. A job that goes silent still stops at its budget. Replaces the old name `OMNIVOICE_MODEL_LOAD_TIMEOUT_S`, which is still accepted but deprecated; it is unrelated to the cold-load ceiling `OMNIVOICE_MODEL_LOAD_TIMEOUT`. The app waits out the backend's longest default budget before it gives up on a request itself. |
+| `OMNIVOICE_JOB_WEDGE_CAP_S` | `86400` | The **only** bound on one task's execution time — there is no compute-time budget (owner decision, 2026-12-15), so a slow render is allowed to take as long as it needs. Progress frames prove a job is *working*, not that it will ever finish — past this many seconds of actual compute the task is treated as wedged and **skipped**: its cancellation is signalled (sidecar engines are terminated, chunked renders stop at the next chunk), every resident model not leased by active work plus every sidecar process is unloaded, and the allocator cache is freed — no restart needed. The caller gets a retryable notice; finished chunks are cached and a retry resumes from them. `0` disables the cap (a task may then hold a worker forever). |
+| `OMNIVOICE_POST_JOB_CLEANUP` | `1` | After each finished GPU-pool task, reclaim its memory footprint: a gc pass (RAM) plus the accelerator's allocator cache (`empty_cache`, VRAM). Task-owned temp files are removed with the task regardless of this switch. `0` disables the per-task reclamation. |
 
 **torch.compile** is probe-based, not platform-based: it's attempted only
 where the runtime check says it can work (a CUDA device with Triton importable
@@ -129,79 +129,28 @@ cudagraph mode if you want to benchmark it.
 
 ## Warnings before a slow generation
 
-The 300 s budget used to be discovered the hard way: you pressed Generate,
-waited out the whole budget, and were then told the job was too heavy. Two
-checks now run **before** the request leaves the app, at the one call every
-synthesis path shares (Generate, voice previews, the compare modal, the stories
-editor, profile previews, and streaming).
+VoiceStudio applies **no compute-time budget** (owner decision, 2026-12-15): a
+render is never abandoned for being slow, and the only bound is the 24-hour
+stuck-task cap above. What still runs **before** the request leaves the app — at
+the one call every synthesis path shares (Generate, voice previews, the compare
+modal, the stories editor, profile previews, and streaming) — is the routing
+caveat:
 
 | Situation | What you see |
 | --- | --- |
-| The engine declares a VRAM floor above what this GPU has, or routing fell back to CPU | The routing caveat, naming your card, the engine's floor, and the ways around it. A CUDA/ROCm card below the floor is also *budgeted* as the CPU-class hardware it performs like — it gets the larger CPU/accelerated base unless `OMNIVOICE_GENERATE_TIMEOUT_S` is explicitly set |
-| The host synthesizes on the CPU **and** the text is over 1200 characters | A heads-up that this generation may exceed the time budget |
-| The host synthesizes on Apple Silicon (MPS) **and** the text is over 1200 characters | The same heads-up — MPS gets the accelerated-host budget (`OMNIVOICE_GENERATE_TIMEOUT_S`), which a long render can still legitimately exceed |
+| The engine declares a VRAM floor above what this GPU has, or routing fell back to CPU | The routing caveat, naming your card, the engine's floor, and the ways around it |
 
-**Why 1200 characters:** this advisory threshold matches the free allowance in
-the legacy accelerated/explicit-budget rule: the first 1200 characters get the
-flat base, then the budget grows by 1 s per 40 characters. Default CPU budgeting
-uses a separate rule: its 4 s per character exceeds the 600 s floor above 150
-characters, so a 400-character passage receives 1600 s even though no length
-warning appears. The warning threshold itself is unchanged.
-
-**Which base applies:**
-
-| Host | Base budget |
-| --- | --- |
-| Renders on the CPU | `OMNIVOICE_CPU_GENERATE_TIMEOUT_S` (see below: with the default value it also scales with the input at CPU speed) |
-| CUDA/ROCm GPU below the engine's declared VRAM floor, when `OMNIVOICE_GENERATE_TIMEOUT_S` is not explicitly set | `OMNIVOICE_CPU_GENERATE_TIMEOUT_S` (whichever of the two is larger) |
-| Any other accelerated host, MPS included | `OMNIVOICE_GENERATE_TIMEOUT_S` |
-
-**CPU hosts scale much faster than the +1 s per 40 characters.** A CPU render is
-often 10-50x slower than on a GPU, so while `OMNIVOICE_CPU_GENERATE_TIMEOUT_S` is
-left at its default the budget grows at 4 s per input character (a 400-character
-passage gets about 27 minutes), capped at 2 hours of base compute allowance.
-Queueing, model loading and the existing progress-extension allowance are
-separate. Each streamed chunk is budgeted from its own text; a silent, wedged job
-exhausts its compute allowance. Setting the CPU budget explicitly turns this
-scaling off and uses your value as the floor (plus the standard +1 s per 40
-characters) — an explicit setting is always authoritative.
-
-The desktop backstop accounts for the reported automatic CPU ceiling on local
-CPU-routed jobs with the default budget. MCP tools conservatively allow that
-ceiling whenever the CPU budget is not explicitly set. Both waits also include
-model-load, queue, sidecar and progress-extension allowances. The ceiling avoids
-guessing the compute budget from typed text that number normalization or
-pronunciation rules can expand before synthesis.
-
-MCP generation also allows a separate reference-transcription job before
-synthesis for clone profiles without a cached transcript. That job uses the
-generation base budget, its own queue and progress extension; it does not use
-the standalone transcription timeout. MCP includes this allowance conservatively
-because it cannot inspect the backend's cached reference transcript.
-
-Both rows above can be overridden, and the two vars are independent:
-
-- An explicit `OMNIVOICE_CPU_GENERATE_TIMEOUT_S` always governs CPU-family
-  generation, even when the accelerated var is also set.
-- An explicit `OMNIVOICE_GENERATE_TIMEOUT_S` is used verbatim on every
-  accelerated host — **including** an under-provisioned one, which then keeps
-  the value you chose rather than being floored. That is deliberate: it is what
-  lets you lower the watchdog to fail fast everywhere with one setting.
-
-Both warnings are **advisory** — nothing is blocked. A driver can page to system
-RAM, and a short input fits where a long one does not, so the engine still runs
-if you want it to. Each fires **once per engine per session**, keyed on the
-reason, so a genuinely different problem still gets through but the same
-sentence is not repeated on every synthesis. Switching engines re-arms it.
-
-If you are already on a CPU-tuned engine (OmniVoice GGUF, Supertonic-3) the
-warning drops the "try a CPU-tuned engine" suggestion — it would be advice to
-switch to what you are already using.
+Long text on a CPU or MPS host is deliberately **not** warned about any more:
+there is no time budget left for it to exceed. The caveat is **advisory** —
+nothing is blocked. A driver can page to system RAM, so the engine still runs if
+you want it to. It fires **once per engine per session**, keyed on the reason,
+so a genuinely different problem still gets through but the same sentence is not
+repeated on every synthesis. Switching engines re-arms it.
 
 ## Flush caches / Unload resident model
 
 This is the feature the VRAM-starved timeout error ("TTS generate ran for more
-than 300s … Flush caches / Unload the resident model") points at. It frees
+than its budget … Flush caches / Unload the resident model") points at. It frees
 RAM/VRAM **without restarting the app**, and it never loses data — an
 unloaded model simply reloads lazily (~8 s) on the next generation.
 
@@ -209,7 +158,12 @@ One thing Flush **can't** free: the job that just timed out. An abandoned
 generation cannot be killed from Python — its thread runs to completion and
 holds its VRAM until it does, so a Flush (or a retry) issued seconds after a
 timeout is competing with a job that is still on the device. Wait for it to
-drain, or restart the backend, and then Flush.
+drain, or restart the backend, and then Flush. You don't have to remember to
+flush forever, though: if an abandoned job still holds the retry gate after
+3600 s (`OMNIVOICE_ABANDONED_HOLD_CAP_S`), the hold clears itself with the
+same semantics as a manual Flush — the gate drops and the GPU pool is rebuilt
+— so a wedged job cannot block the queue indefinitely. Set the cap to `0` to
+restore the hold-forever behaviour.
 
 Audiobook and Stories chapters are the exception: an abandoned chapter does
 not start another chunk. It stops using the GPU once the chunk it is rendering
@@ -218,10 +172,10 @@ Each line (span) is cached once all of its chunks are done, so a retry or resume
 reuses every finished line. It re-renders only the line that was interrupted.
 
 A render that keeps finishing chunks (a long Generate text or an audiobook
-chapter) is not abandoned when it reaches its budget. It gets extra time while
-chunks keep landing, up to three times its own budget or 30 minutes, whichever
-is longer (#2287). A render that finishes no chunk within 5 minutes after its
-budget is still abandoned.
+chapter) is never cut short by a compute budget — there isn't one. Only the
+24-hour stuck-task cap can end it, and progress frames extend the soft deadline
+while chunks keep landing (up to three times the bound, or 30 minutes,
+whichever is longer — #2287).
 
 Subprocess-engine unload skips a sidecar while an operation holds its lock, including engine-switch unloads. An idle sidecar is released immediately and respawns on its next request. Explicit shutdown remains the termination path for application exit and failed operations.
 
@@ -245,14 +199,14 @@ Subprocess-engine unload skips a sidecar while an operation holds its lock, incl
 - the engine's **Weights** list in **Model Catalogue** — rows whose weights are resident right now show an
   "In memory" badge with the same per-model **Unload** button.
 
-**From a script** (the local API on port 3900), the same operations:
+**From a script** (the local API on port 5023), the same operations:
 
 ```bash
-curl -X POST "http://127.0.0.1:3900/system/flush-memory"                    # flush caches
-curl -X POST "http://127.0.0.1:3900/system/flush-memory?unload_model=true"  # + unload TTS model
-curl "http://127.0.0.1:3900/model/loaded"                                   # what's resident
+curl -X POST "http://127.0.0.1:5023/system/flush-memory"                    # flush caches
+curl -X POST "http://127.0.0.1:5023/system/flush-memory?unload_model=true"  # + unload TTS model
+curl "http://127.0.0.1:5023/model/loaded"                                   # what's resident
 # unload one model — ids: tts | diarization | sidecar:<id> | sidecars
-curl -X POST "http://127.0.0.1:3900/model/unload/tts"
+curl -X POST "http://127.0.0.1:5023/model/unload/tts"
 ```
 
 **When to use it:**
@@ -276,6 +230,34 @@ component. Believe the message; Flush only fixes memory contention. Also
 note the app already frees memory on its own when idle
 (`OMNIVOICE_IDLE_TIMEOUT_S`) — Flush is for when you need the memory *now*,
 between jobs.
+
+## The hard wedge cap: a task that runs past 24 hours is skipped
+
+Heartbeats prove a job is *working* — they cannot prove it will ever finish.
+`OMNIVOICE_JOB_WEDGE_CAP_S` (default 86400 s = 24 h) is therefore an absolute
+ceiling on one task's execution time. Past it the task is **skipped**, and the
+backend does the durable fix for you, immediately and without a restart:
+
+1. the task's cancellation is signalled — sidecar engines are terminated by
+   their watchdogs, chunked renders stop at the next chunk boundary;
+2. every resident model not leased by active work and every sidecar process is
+   unloaded, then the allocator cache is freed — the task's VRAM/RAM footprint
+   is reclaimed;
+3. the caller gets a retryable notice; finished chunks are cached, so a retry
+   resumes instead of starting over.
+
+The cap is the only execution bound: there is no compute-time budget, so a slow
+job is never cut short for being slow — only a job that never finishes is
+skipped.
+
+## Post-task cleanup
+
+When a GPU-pool task ends — success, failure, or wedge skip — the backend
+reclaims its footprint automatically: a gc pass plus the accelerator's
+allocator cache (`OMNIVOICE_POST_JOB_CLEANUP=0` disables), and any temp
+files/dirs the task registered mid-flight are removed with it, whatever its
+outcome. Resident models are deliberately not unloaded per task; that stays
+the job of the idle timeouts and Flush caches above.
 
 ## Offload to RAM after generation
 

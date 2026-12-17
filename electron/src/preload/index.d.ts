@@ -145,6 +145,32 @@ export interface SaveAudioResult {
   path?: string;
 }
 
+/** Write a backend download straight into a user-chosen local folder. */
+export interface SaveAudioToDirectoryRequest {
+  /** App-relative API path (`/api/audio/<id>.wav`) or an absolute backend URL. */
+  url: string;
+  /** Absolute local folder the user picked or typed (may start at a drive letter). */
+  directory: string;
+  /** File name inside that folder; sanitised by main and de-duplicated. */
+  fileName: string;
+  method?: 'GET' | 'POST';
+  /** macOS sandbox authorization returned with the picked folder. */
+  bookmark?: string;
+}
+
+export interface DirectorySelection {
+  path: string;
+  /** macOS sandbox bookmark; null on Windows/Linux and non-sandboxed builds. */
+  bookmark: string | null;
+}
+
+/** Delete a file this app exported into a user-chosen folder. */
+export interface DeletePathRequest {
+  path: string;
+  /** macOS sandbox bookmark the folder was picked with. */
+  bookmark?: string;
+}
+
 export interface SaveDataRequest {
   data: Uint8Array;
   suggestedName: string;
@@ -394,6 +420,12 @@ export interface VoiceStudioBridge {
     extractScript(input: { name: string; data: Uint8Array }): Promise<string>;
     /** Native "Save as…" for a generated take: main fetches the URL and writes the file. */
     saveAudio(req: SaveAudioRequest): Promise<SaveAudioResult>;
+    /** Pick a local output folder (the dialog can start anywhere, drives included). */
+    chooseDirectory(title?: string): Promise<DirectorySelection | null>;
+    /** Fetch a backend take into the chosen folder, keeping an existing file intact on failure. */
+    saveAudioToDirectory(req: SaveAudioToDirectoryRequest): Promise<SaveAudioResult>;
+    /** Delete an exported output file; resolves false when it is already gone. */
+    deletePath(req: DeletePathRequest): Promise<boolean>;
     saveData(req: SaveDataRequest): Promise<SaveAudioResult>;
     /** Reveal an absolute path in Finder / Explorer / file manager. */
     revealPath(path: string): Promise<void>;

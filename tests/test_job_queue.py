@@ -189,3 +189,15 @@ async def test_list_jobs_live_only_by_default(queue):
     assert j1.id in [j.id for j in all_jobs]
     block.set()
     await queue.wait(j2.id, timeout=1.0)
+
+
+@pytest.mark.asyncio
+async def test_job_within_watchdog_completes_normally(queue):
+    """Jobs that finish under the stuck threshold are untouched by the watchdog."""
+    async def work(job):
+        return 7
+
+    j = await queue.submit("normal", work)
+    done = await queue.wait(j.id, timeout=2.0)
+    assert done.state == JobState.DONE
+    assert done.result == 7

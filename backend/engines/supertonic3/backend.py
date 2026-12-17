@@ -106,11 +106,11 @@ class Supertonic3Backend(SubprocessBackend):
         # Supertonic-3 runs ONNX on CPU; cold load downloads ~400MB and long
         # synthesis benefits from more headroom than 60s. OMNIVOICE_SUPERTONIC3_RECV_TIMEOUT_S (#2103).
         try:
-            v = float(os.environ.get("OMNIVOICE_SUPERTONIC3_RECV_TIMEOUT_S", "300"))
+            v = float(os.environ.get("OMNIVOICE_SUPERTONIC3_RECV_TIMEOUT_S", "600"))
         except (ValueError, TypeError):
-            return 300.0
+            return 600.0
         if not math.isfinite(v):
-            return 300.0
+            return 600.0
         return max(30.0, v)
 
     # ── availability ───────────────────────────────────────────────────

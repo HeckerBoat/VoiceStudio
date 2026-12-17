@@ -4,7 +4,7 @@ The current cross-agent package is [voicestudio](../../../../skills/voicestudio/
 For new installations use `npx skills add debpalash/VoiceStudio --skill voicestudio`.
 
 Use the running backend at the user's configured address (default
-`http://localhost:3900`). Check `/health`, discover `/openapi.json` and
+`http://localhost:5023`). Check `/health`, discover `/openapi.json` and
 `/v1/audio/voices`, then use the installed schema for speech, transcription,
 profiles, and jobs. The HTTP MCP endpoint is `/mcp`; discover tools from the
 connected server instead of assuming this older package's tool inventory.

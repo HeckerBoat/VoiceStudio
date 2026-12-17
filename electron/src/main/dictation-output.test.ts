@@ -103,7 +103,7 @@ it('allows streamed watch uploads to exceed the short interactive request timeou
   });
   const pending = client.request({
     method: 'watch_enqueue',
-    backend_url: 'http://127.0.0.1:3900',
+    backend_url: 'http://127.0.0.1:5023',
     authorization: null,
     token: 'selected',
     name: 'large.mp4',

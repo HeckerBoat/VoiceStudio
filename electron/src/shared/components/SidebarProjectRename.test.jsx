@@ -30,7 +30,7 @@ vi.mock('../store', () => ({
   }),
 }));
 vi.mock('react-hot-toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('../api/client', () => ({ API: 'http://localhost:3900' }));
+vi.mock('../api/client', () => ({ API: 'http://localhost:5023' }));
 vi.mock('../api/dub', () => ({ clearDubHistory: vi.fn() }));
 vi.mock('../api/generate', () => ({ clearHistory: vi.fn() }));
 vi.mock('../utils/dialog', () => ({ askConfirm: vi.fn().mockResolvedValue(true) }));

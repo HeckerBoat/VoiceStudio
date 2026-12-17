@@ -234,6 +234,11 @@ _HF_CONNECTIVITY_SIGNATURES = (
     "nodename nor servname provided",  # macOS DNS
     "getaddrinfo failed",              # Windows DNS
     "timed out",
+    # Windows' connect timeout. The localized OSError text is not English on
+    # non-en locales, so the numeric code is the only locale-independent
+    # signature — without it a timed-out HF request was neither retried nor
+    # classified as connectivity.
+    "winerror 10060",
     "an error happened while trying to locate the file on the hub",  # LocalEntryNotFoundError
     "we cannot find the requested files",                            # LocalEntryNotFoundError
     # #1224: a TRUNCATED download — the server closed mid-body, so the client
@@ -528,6 +533,83 @@ def is_gpu_oom(error: BaseException | str) -> bool:
             pending.append(current.__context__)
     if isinstance(error, str):
         return any(signature in error.lower() for signature in _GPU_OOM_SIGNATURES)
+    return False
+
+
+#: Sentences only a DEAD accelerator context produces. The distinction that
+#: matters: an OOM (``is_gpu_oom``) leaves the context usable once caches are
+#: dropped, and an arch mismatch (``GPU_ARCH_UNSUPPORTED``) fails the first
+#: launch forever — neither is repaired by restarting the process. These are
+#: the faults that poison the context itself: every later kernel launch in that
+#: process fails with the same sentence, which is why one IndexTTS synthesize
+#: error turned into "all 1 chapters failed to render" — the sidecar kept
+#: serving a crashed CUDA context and each chapter repeated the failure.
+#:
+#: The IndexTTS sidecar cannot import this module (it runs under a different
+#: venv), so it carries an identical list; ``tests/test_indextts_accelerator_
+#: fault_recovery.py`` pins the two together and the exclusion rules below.
+_ACCELERATOR_CONTEXT_FAULT_SIGNATURES = (
+    # "CUDA error: unknown error", "…: device-side assert triggered",
+    # "…: an illegal memory access was encountered".
+    "cuda error:",
+    # torch's enum spelling: CUDA_ERROR_ILLEGAL_ADDRESS, CUDA_ERROR_LAUNCH_FAILED.
+    "cuda_error_",
+    # torch>=2.8 wraps the same failure in this class; the sidecar forwards
+    # ``f"{type(exc).__name__}: {exc}"`` so the name itself is evidence.
+    "acceleratorerror",
+    # ROCm's mirror of the sentence.
+    "hip error:",
+    # Windows' display-driver timeout: the kernel was killed mid-launch.
+    "the launch timed out and was terminated",
+    "unspecified launch failure",
+    "illegal memory access",
+    "device-side assert",
+    "cuda driver shutting down",
+    "cublas_status_",
+    "cudnn_status_internal_error",
+)
+
+
+def is_accelerator_context_fault(error: BaseException | str) -> bool:
+    """Whether the GPU context itself died, so only a restart can recover.
+
+    Deliberately excludes the two neighbours that share CUDA's wording:
+
+    * an OOM — the allocator recovers once caches are dropped, and a retry is
+      the wrong remedy only in that it is unnecessary, not in that it fails;
+    * ``no kernel image is available`` — a build/arch mismatch that has its own
+      terminal class (``GPU_ARCH_UNSUPPORTED``) and fails identically forever;
+      retrying it would spend a model reload to reach the same sentence.
+
+    Never raises.
+    """
+    if is_gpu_oom(error):
+        return False
+    texts: list[str] = []
+    if isinstance(error, str):
+        texts.append(error)
+    else:
+        pending: list[BaseException] = [error]
+        seen: set[int] = set()
+        while pending:
+            current = pending.pop()
+            if id(current) in seen:
+                continue
+            seen.add(id(current))
+            texts.append(str(current))
+            # torch chains the CUDA RuntimeError behind a wrapper
+            # (``AcceleratorError``, or a library's own exception); the outer
+            # message is often the summary, not the evidence.
+            if current.__cause__ is not None:
+                pending.append(current.__cause__)
+            if current.__context__ is not None:
+                pending.append(current.__context__)
+    for text in texts:
+        low = text.lower()
+        if "no kernel image is available" in low:
+            continue
+        if any(signature in low for signature in _ACCELERATOR_CONTEXT_FAULT_SIGNATURES):
+            return True
     return False
 
 

@@ -33,7 +33,7 @@ const app = await electron.launch({
     ...process.env,
     VOICESTUDIO_ALLOW_MULTIPLE_INSTANCES: '1',
     VOICESTUDIO_SKIP_BACKEND: '1',
-    OMNIVOICE_PORT: process.env.OMNIVOICE_PORT || '3900',
+    OMNIVOICE_PORT: process.env.OMNIVOICE_PORT || '5023',
   },
 });
 

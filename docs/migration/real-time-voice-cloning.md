@@ -27,7 +27,7 @@ on your own machine: no accounts, no API keys, no cloud.
 | Saved speaker embeddings (`.npy`) | **Voice Profiles** — save a clone once, reuse it everywhere | Exportable as portable `.ovsvoice` bundles |
 | Synthesizer + vocoder choice (Tacotron 2 · WaveRNN / Griffin-Lim) | **TTS engine choice** — Model Catalogue | 14 engines, from CPU-realtime to GPU heavyweights; per-engine GPU preflight |
 | The Toolbox GUI (`demo_toolbox.py`) | The app itself | Record or drop a clip, type text, synthesize — same loop, no `python demo_toolbox.py` |
-| `demo_cli.py` / scripting your own pipeline | Local REST API (OpenAI-compatible, `http://localhost:3900/v1`), `omnivoice-infer` CLI, MCP server | See the [API section of the README](../../README.md#openai-api) |
+| `demo_cli.py` / scripting your own pipeline | Local REST API (OpenAI-compatible, `http://localhost:5023/v1`), `omnivoice-infer` CLI, MCP server | See the [API section of the README](../../README.md#openai-api) |
 | Training your own encoder / synthesizer / vocoder | Partial — see ["What RTVC did that VoiceStudio doesn't"](#what-rtvc-did-that-omnivoice-doesnt) | Fine-tuning the bundled model is documented; RTVC-style three-stage research training is not what this project is |
 
 ## What you gain
@@ -158,7 +158,7 @@ Engines** — the choice applies everywhere synthesis happens.
 `demo_cli.py` users have three local, keyless replacements:
 
 * **OpenAI-compatible REST API** — the backend serves
-  `POST /v1/audio/speech` on `http://localhost:3900/v1`; the `voice`
+  `POST /v1/audio/speech` on `http://localhost:5023/v1`; the `voice`
   field accepts your saved voice-profile IDs or names. Existing OpenAI-SDK
   code points at it with a one-line `base_url` change.
 * **CLI** — from a source checkout, `omnivoice-infer` (and

@@ -355,17 +355,6 @@ def system_info():
         )
         return {
             "app_version": APP_VERSION,
-            "generate_timeout_s": _mm.GPU_JOB_TIMEOUT_S,
-            "cpu_generate_timeout_s": _mm.CPU_JOB_TIMEOUT_S,
-            # #1787 review fix: a saved prefs.json value for either key can be
-            # silently shadowed by an external env var (os.environ.setdefault
-            # in core.prefs.restore_env is a no-op when one is already
-            # present) — the Settings panel must say so rather than promise a
-            # restart will apply a value that never will.
-            "generate_timeout_shadowed": _prefs_mod.is_env_shadowed(
-                "OMNIVOICE_GENERATE_TIMEOUT_S"),
-            "cpu_generate_timeout_shadowed": _prefs_mod.is_env_shadowed(
-                "OMNIVOICE_CPU_GENERATE_TIMEOUT_S"),
             "code_fingerprint": os.environ.get("OMNIVOICE_BUILD_FINGERPRINT", ""),
             "data_dir": DATA_DIR,
             "outputs_dir": OUTPUTS_DIR,
@@ -402,10 +391,6 @@ def system_info():
         logger.exception("system_info failed — returning safe defaults")
         return {
             "app_version": APP_VERSION,
-            "generate_timeout_s": 300.0,
-            "cpu_generate_timeout_s": 600.0,
-            "generate_timeout_shadowed": False,
-            "cpu_generate_timeout_shadowed": False,
             "code_fingerprint": os.environ.get("OMNIVOICE_BUILD_FINGERPRINT", ""),
             "data_dir": DATA_DIR,
             "outputs_dir": OUTPUTS_DIR,
@@ -897,6 +882,14 @@ async def flush_memory(unload_model: bool = False):
 
     free_vram()
 
+    # Flush is an explicit user action ("Flush caches / Unload the resident
+    # model"), and the documented non-restart way out of a never-finishing
+    # abandoned job: clear the abandoned-drain gate and reset the GPU pool so
+    # a retry can start fresh instead of being held back until restart (#730).
+    from services.model_manager import force_clear_abandoned_jobs
+
+    abandoned_cleared = force_clear_abandoned_jobs()
+
     # Snapshot after flush. Two numbers, because one of them is a lie by
     # omission: `memory_allocated` counts live tensors only, so it reads ~0
     # after an unload while nvidia-smi still shows gigabytes — which is exactly
@@ -924,6 +917,7 @@ async def flush_memory(unload_model: bool = False):
     return {
         "flushed": True,
         "unloaded_model": freed_model,
+        "abandoned_jobs_cleared": abandoned_cleared,
         "ram_after": round(ram_after, 2),
         "vram_after": round(vram_after, 2),
         "vram_reserved": round(vram_reserved, 2),
@@ -1193,13 +1187,6 @@ PERSISTENT_KEYS = {
     # saved value only made the backend misreport the ports it was given.
     # core.prefs.restore_env ignores values saved by older versions.
     "OMNIVOICE_SHARE_PORT",
-    # Per-job compute-time budgets (#1787). Both are captured at import time
-    # by services/model_manager.py (GPU_JOB_TIMEOUT_S / CPU_JOB_TIMEOUT_S), so
-    # a value saved here takes effect on the NEXT backend restart. Restored into os.environ during the
-    # "env_prefs" startup step (main.py), which runs before model_manager is
-    # first imported ("ml_imports"), so the restored value is what the module
-    # captures. The Settings UI must say so (RestartBadge).
-    "OMNIVOICE_GENERATE_TIMEOUT_S", "OMNIVOICE_CPU_GENERATE_TIMEOUT_S",
 }
 
 # Sidecar-engine install dirs (OMNIVOICE_INDEXTTS_DIR, …). The one-click
@@ -1223,17 +1210,6 @@ except Exception:  # pragma: no cover — defensive: env panel > installer wirin
 # Keys whose value must be a valid TCP port (1024–65535). Validated before
 # being set so a bad value never reaches uvicorn / the share listener.
 _PORT_KEYS = {"OMNIVOICE_SHARE_PORT"}
-
-# Keys whose value is a wall-clock compute-time budget in seconds (#1787).
-# Validated the same way as _PORT_KEYS: reject anything that isn't a
-# positive number before it reaches services/model_manager.py. Upper bound is
-# generous — long enough that a legitimate multi-hour, audiobook-length CPU
-# render is never blocked — but still bounded, so a fat-fingered extra digit
-# (300 -> 3000000) can't turn a wedged job into one that silently occupies a
-# worker for days before the guard ever fires.
-_TIMEOUT_KEYS = {"OMNIVOICE_GENERATE_TIMEOUT_S", "OMNIVOICE_CPU_GENERATE_TIMEOUT_S"}
-_MAX_GENERATE_TIMEOUT_S = 21600.0  # 6 hours
-
 
 def _authorized_sidecar_dir(value, authorization) -> str:
     """Resolve a sidecar install folder from a desktop authorization only."""
@@ -1303,22 +1279,6 @@ async def set_env_var(body: dict):
                 raise HTTPException(
                     status_code=400,
                     detail=f"Invalid port for {key}: must be between 1024 and 65535.",
-                )
-        if key in _TIMEOUT_KEYS:
-            try:
-                timeout_n = float(value)
-            except (TypeError, ValueError):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid timeout for {key}: '{value}' is not a number.",
-                )
-            if not (0 < timeout_n <= _MAX_GENERATE_TIMEOUT_S):
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        f"Invalid timeout for {key}: must be greater than 0 "
-                        f"and at most {_MAX_GENERATE_TIMEOUT_S:.0f} seconds."
-                    ),
                 )
         os.environ[key] = value
         logger.info("Environment variable set (length=%d)", len(value))

@@ -14,7 +14,6 @@ vi.mock('@/components/bridge', () => ({
 }));
 vi.mock('@/components/waveform-player', () => ({ WaveformPlayer: () => <div>player</div> }));
 vi.mock('@/hooks/use-profiles', () => ({ useProfiles: () => ({ data: [] }) }));
-vi.mock('@/hooks/use-generate', () => ({ useGenerateClone: () => ({ isGenerating: false }) }));
 vi.mock('@/lib/api/client', () => ({ audioUrl: (path: string) => `/audio/${path}` }));
 vi.mock('@/lib/store/takes', () => ({
   reuseTake: vi.fn(),
@@ -46,4 +45,21 @@ it('exports a historical take through the native save dialog', async () => {
       suggestedName: 'voicestudio-take-42.wav',
     }),
   );
+});
+
+it('keeps a historical take reusable while the queue renders', () => {
+  render(
+    <TakeDetails
+      item={
+        {
+          id: 'take-43',
+          text: 'Reuse me',
+          audio_path: 'history/take-43.wav',
+          language: 'English',
+        } as never
+      }
+    />,
+  );
+
+  expect(screen.getByRole('button', { name: 'clone.history_reuse' })).toBeEnabled();
 });

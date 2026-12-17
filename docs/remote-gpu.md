@@ -38,7 +38,7 @@ Generate a key and start the backend with it set:
 ```bash
 export OMNIVOICE_API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
 export OMNIVOICE_SERVER_MODE=1          # headless: relaxes the loopback admin gate
-uv run uvicorn backend.main:app --host 0.0.0.0 --port 3900
+uv run uvicorn backend.main:app --host 0.0.0.0 --port 5023
 ```
 
 The Docker image is the same idea — pass `-e OMNIVOICE_API_KEY=…`.
@@ -63,14 +63,14 @@ BSD-3 open source; self-host the control plane with
 stack). Then the box is reachable at its MagicDNS name:
 
 ```
-http://gpu-box.your-tailnet.ts.net:3900
+http://gpu-box.your-tailnet.ts.net:5023
 ```
 
 For TLS (recommended — see the warning below), put the port behind
 **Tailscale Serve** on the box:
 
 ```bash
-tailscale serve 3900
+tailscale serve 5023
 # now reachable at https://gpu-box.your-tailnet.ts.net
 ```
 
@@ -91,7 +91,7 @@ arbitrary `X-Forwarded-Proto` header itself.
 
 Settings → Sharing → **Remote backend**:
 
-- **Backend URL**: the MagicDNS URL from step 2 (with `:3900` if you didn't
+- **Backend URL**: the MagicDNS URL from step 2 (with `:5023` if you didn't
   use Serve, or no port if you did).
 - **API key**: the value of `OMNIVOICE_API_KEY` from step 1.
 - **Test connection** hits the auth-exempt `{url}/health` with no credential,
@@ -99,7 +99,7 @@ Settings → Sharing → **Remote backend**:
 - **Save & reload** stores only the URL and restarts the UI against the remote.
   The key input is cleared after its single exchange. The URL must be a full
   `http://` or `https://` URL
-  (`gpu-box:3900` alone is rejected), and saving a URL that hasn't passed
+  (`gpu-box:5023` alone is rejected), and saving a URL that hasn't passed
   **Test connection** asks for confirmation first — a wrong base would leave
   the app unable to reach any backend until you change it back here.
 

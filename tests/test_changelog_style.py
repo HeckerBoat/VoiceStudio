@@ -62,6 +62,21 @@ _REF_ALLOWLIST = (
     "Dubbing and batch jobs accept only plain language codes",
     "Saved voice, gallery and call-recording files are read only from inside",
     "Engine install folders can no longer be set to a typed path",
+    # owner-reported bug (.trae/rules/bug.md), no public issue number
+    "A GPU error during IndexTTS synthesis",
+    # owner-directed 2026-12 backend/queue batch, unreleased at time of writing
+    "Task-queue renders now run as detached backend jobs",
+    "A single task that runs past 4 hours",
+    "When a task finishes — success, failure, or wedge skip",
+    "The audiobook page can import a whole folder of Markdown files",
+    "The task queue can clear every finished task with one button",
+    "The task queue toolbar can select or unselect every task with one click",
+    "A retry after a GPU job was abandoned",
+    "When a GPU job is abandoned and its worker keeps holding the device",
+    "The clone and Voice Design composers stay usable while the task queue renders",
+    "Adding a task no longer opens the queue panel over page controls",
+    "The audiobook output folder is now user-selectable",
+    "Sidecar engines run in UTF-8 mode",
 )
 
 _HEADING = re.compile(r"^## \[([^\]]+)\](?:\s*[—–-]\s*(.*))?$")

@@ -9,7 +9,7 @@ vi.mock('react-hot-toast', () => ({
 vi.mock('../../api/client', () => ({
   LS_BACKEND_URL: 'ov_backend_url',
   LS_API_KEY: 'ov_api_key',
-  API: 'http://127.0.0.1:3900',
+  API: 'http://127.0.0.1:5023',
 }));
 
 const authMocks = vi.hoisted(() => ({
@@ -34,15 +34,15 @@ const healthResponse = (version) =>
 
 describe('isValidBackendUrl', () => {
   it('accepts absolute http(s) URLs only', () => {
-    expect(isValidBackendUrl('http://gpu-box:3900')).toBe(true);
-    expect(isValidBackendUrl('https://gpu-box.tailnet.ts.net:3900')).toBe(true);
+    expect(isValidBackendUrl('http://gpu-box:5023')).toBe(true);
+    expect(isValidBackendUrl('https://gpu-box.tailnet.ts.net:5023')).toBe(true);
     // The classic typo: schemeless host:port parses as a URL with a bogus
     // protocol — it must NOT be accepted (it bricks every call post-reload).
-    expect(isValidBackendUrl('gpu-box:3900')).toBe(false);
+    expect(isValidBackendUrl('gpu-box:5023')).toBe(false);
     expect(isValidBackendUrl('not a url')).toBe(false);
     expect(isValidBackendUrl('ftp://gpu-box')).toBe(false);
-    expect(isValidBackendUrl('https://user:secret@gpu-box:3900')).toBe(false);
-    expect(isValidBackendUrl('https://gpu-box:3900?key=secret')).toBe(false);
+    expect(isValidBackendUrl('https://user:secret@gpu-box:5023')).toBe(false);
+    expect(isValidBackendUrl('https://gpu-box:5023?key=secret')).toBe(false);
     expect(isValidBackendUrl('')).toBe(false);
   });
 });
@@ -72,7 +72,7 @@ describe('RemoteBackendPanel', () => {
 
   it('rejects an invalid URL instead of saving and reloading into a broken app', async () => {
     render(<RemoteBackendPanel reload={reload} />);
-    setUrl('gpu-box:3900');
+    setUrl('gpu-box:5023');
     clickSave();
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
@@ -84,7 +84,7 @@ describe('RemoteBackendPanel', () => {
   it('asks for confirmation before saving an unverified URL, and aborts on decline', async () => {
     askConfirm.mockResolvedValue(false);
     render(<RemoteBackendPanel reload={reload} />);
-    setUrl('http://gpu-box:3900');
+    setUrl('http://gpu-box:5023');
     clickSave();
 
     await waitFor(() => expect(askConfirm).toHaveBeenCalled());
@@ -95,19 +95,19 @@ describe('RemoteBackendPanel', () => {
   it('saves and reloads an unverified URL when the user confirms', async () => {
     askConfirm.mockResolvedValue(true);
     render(<RemoteBackendPanel reload={reload} />);
-    setUrl('http://gpu-box:3900/');
+    setUrl('http://gpu-box:5023/');
     clickSave();
 
     await waitFor(() => expect(reload).toHaveBeenCalled());
     // Trailing slashes are normalized before persisting.
-    expect(localStorage.getItem('ov_backend_url')).toBe('http://gpu-box:3900');
+    expect(localStorage.getItem('ov_backend_url')).toBe('http://gpu-box:5023');
   });
 
   it('reports a localized save failure when the requested reload rejects', async () => {
     askConfirm.mockResolvedValue(true);
     reload.mockRejectedValue(new Error('reload unavailable'));
     render(<RemoteBackendPanel reload={reload} />);
-    setUrl('http://gpu-box:3900');
+    setUrl('http://gpu-box:5023');
 
     clickSave();
 
@@ -120,7 +120,7 @@ describe('RemoteBackendPanel', () => {
   it('skips the confirmation when the exact URL passed a connection test', async () => {
     global.fetch = vi.fn().mockResolvedValue(healthResponse('0.3.15'));
     render(<RemoteBackendPanel reload={reload} />);
-    setUrl('http://gpu-box:3900');
+    setUrl('http://gpu-box:5023');
 
     fireEvent.click(screen.getByTestId('remote-backend-test'));
     await screen.findByText('OK — 0.3.15 on cuda');
@@ -128,20 +128,20 @@ describe('RemoteBackendPanel', () => {
     clickSave();
     await waitFor(() => expect(reload).toHaveBeenCalled());
     expect(askConfirm).not.toHaveBeenCalled();
-    expect(localStorage.getItem('ov_backend_url')).toBe('http://gpu-box:3900');
+    expect(localStorage.getItem('ov_backend_url')).toBe('http://gpu-box:5023');
   });
 
   it('exchanges a test credential only after the public health probe succeeds', async () => {
     global.fetch = vi.fn().mockResolvedValue(healthResponse('0.4.2'));
     render(<RemoteBackendPanel reload={reload} />);
-    setUrl('http://gpu-box:3900');
+    setUrl('http://gpu-box:5023');
     setKey('master-secret');
 
     fireEvent.click(screen.getByTestId('remote-backend-test'));
 
     await screen.findByText('OK — 0.4.2 on cuda');
     expect(authMocks.exchangeApiKey).toHaveBeenCalledWith('master-secret', {
-      apiBase: 'http://gpu-box:3900',
+      apiBase: 'http://gpu-box:5023',
     });
     expect(screen.getByTestId('remote-backend-key')).toHaveValue('');
     expect(localStorage.getItem('ov_api_key')).toBeNull();
@@ -153,7 +153,7 @@ describe('RemoteBackendPanel', () => {
   it('does not exchange or retain a credential when the health probe fails', async () => {
     global.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     render(<RemoteBackendPanel reload={reload} />);
-    setUrl('http://gpu-box:3900');
+    setUrl('http://gpu-box:5023');
     setKey('master-secret');
 
     fireEvent.click(screen.getByTestId('remote-backend-test'));
@@ -170,7 +170,7 @@ describe('RemoteBackendPanel', () => {
       Object.assign(new Error('generic'), { status: 401 }),
     );
     render(<RemoteBackendPanel reload={reload} />);
-    setUrl('http://gpu-box:3900');
+    setUrl('http://gpu-box:5023');
     setKey('master-secret');
 
     clickSave();
@@ -185,7 +185,7 @@ describe('RemoteBackendPanel', () => {
   it('does not exchange the same credential twice after Test succeeds', async () => {
     global.fetch = vi.fn().mockResolvedValue(healthResponse('0.4.2'));
     render(<RemoteBackendPanel reload={reload} />);
-    setUrl('http://gpu-box:3900');
+    setUrl('http://gpu-box:5023');
     setKey('master-secret');
     fireEvent.click(screen.getByTestId('remote-backend-test'));
     await screen.findByText('OK — 0.4.2 on cuda');
@@ -206,21 +206,21 @@ describe('RemoteBackendPanel', () => {
     fireEvent.click(screen.getByTestId('remote-backend-test'));
     await screen.findByText(/7443/);
 
-    setUrl('http://gpu-box:3900');
+    setUrl('http://gpu-box:5023');
     fireEvent.click(screen.getByTestId('remote-backend-test'));
     await screen.findByText('OK — 0.4.2 on cuda');
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
   it('offers an explicit disable action that clears the remote URL and key', async () => {
-    localStorage.setItem('ov_backend_url', 'http://old-box:3900');
+    localStorage.setItem('ov_backend_url', 'http://old-box:5023');
     localStorage.setItem('ov_api_key', 'secret');
     localStorage.setItem(
       'ov_admin_session',
       JSON.stringify({
         token: `ovs_admin_session_${'S'.repeat(43)}`,
         expiresAt: Date.now() / 1000 + 3600,
-        apiBase: 'http://old-box:3900',
+        apiBase: 'http://old-box:5023',
       }),
     );
     global.fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
@@ -233,29 +233,29 @@ describe('RemoteBackendPanel', () => {
   });
 
   it('clears a restored session before switching targets without a new key', async () => {
-    localStorage.setItem('ov_backend_url', 'http://old-box:3900');
+    localStorage.setItem('ov_backend_url', 'http://old-box:5023');
     localStorage.setItem(
       'ov_admin_session',
       JSON.stringify({
         token: `ovs_admin_session_${'S'.repeat(43)}`,
         expiresAt: Date.now() / 1000 + 3600,
-        apiBase: 'http://old-box:3900',
+        apiBase: 'http://old-box:5023',
       }),
     );
     askConfirm.mockResolvedValue(true);
     render(<RemoteBackendPanel reload={reload} />);
-    setUrl('http://new-box:3900');
+    setUrl('http://new-box:5023');
 
     clickSave();
 
     await waitFor(() => expect(reload).toHaveBeenCalledOnce());
     expect(authMocks.exchangeApiKey).not.toHaveBeenCalled();
     expect(authMocks.clearAdminSession).toHaveBeenCalledOnce();
-    expect(localStorage.getItem('ov_backend_url')).toBe('http://new-box:3900');
+    expect(localStorage.getItem('ov_backend_url')).toBe('http://new-box:5023');
   });
 
   it('clears both settings and reloads without confirmation when the URL is emptied', async () => {
-    localStorage.setItem('ov_backend_url', 'http://old-box:3900');
+    localStorage.setItem('ov_backend_url', 'http://old-box:5023');
     localStorage.setItem('ov_api_key', 'k');
     render(<RemoteBackendPanel reload={reload} />);
     setUrl('');

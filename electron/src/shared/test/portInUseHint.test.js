@@ -1,9 +1,9 @@
 /**
- * #1223 — "Backend died (exit code 1)" when port 3900 was already taken.
+ * #1223 — "Backend died (exit code 1)" when port 5023 was already taken.
  *
  * The backend log said:
  *   ERROR: [Errno 10048] error while attempting to bind on address
- *   ('127.0.0.1', 3900): обычно разрешается только одно использование адреса…
+ *   ('127.0.0.1', 5023): обычно разрешается только одно использование адреса…
  *
  * Two reasons the user got nothing useful:
  *
@@ -28,21 +28,21 @@ describe('detectHints — port-in-use (#1223)', () => {
   it('matches the Windows errno even when the message is localised', () => {
     // The reporter's actual log line, Russian text and all.
     const russian =
-      "ERROR:    [Errno 10048] error while attempting to bind on address ('127.0.0.1', 3900): " +
+      "ERROR:    [Errno 10048] error while attempting to bind on address ('127.0.0.1', 5023): " +
       'обычно разрешается только одно использование адреса сокета';
     expect(detectHints('', line(russian))).toContain('bootstrap.hint_port');
   });
 
   it('matches the English Windows wording', () => {
     const english =
-      "[Errno 10048] error while attempting to bind on address ('127.0.0.1', 3900): " +
+      "[Errno 10048] error while attempting to bind on address ('127.0.0.1', 5023): " +
       'only one usage of each socket address (protocol/network address/port) is normally permitted';
     expect(detectHints('', line(english))).toContain('bootstrap.hint_port');
   });
 
   it.each([
-    ['macOS/BSD', "[Errno 48] error while attempting to bind on address ('127.0.0.1', 3900)"],
-    ['Linux', "[Errno 98] error while attempting to bind on address ('127.0.0.1', 3900)"],
+    ['macOS/BSD', "[Errno 48] error while attempting to bind on address ('127.0.0.1', 5023)"],
+    ['Linux', "[Errno 98] error while attempting to bind on address ('127.0.0.1', 5023)"],
   ])('matches the %s errno', (_os, msg) => {
     expect(detectHints('', line(msg))).toContain('bootstrap.hint_port');
   });
@@ -55,7 +55,7 @@ describe('detectHints — port-in-use (#1223)', () => {
 
   it('still matches the pre-existing English phrasings', () => {
     expect(detectHints('', line('address already in use'))).toContain('bootstrap.hint_port');
-    expect(detectHints('', line('Port 3900 is in use'))).toContain('bootstrap.hint_port');
+    expect(detectHints('', line('Port 5023 is in use'))).toContain('bootstrap.hint_port');
   });
 
   it('does not fire on unrelated failures', () => {
@@ -68,7 +68,7 @@ describe('detectHints — port-in-use (#1223)', () => {
 describe('crashCauseHint — port conflict is not a memory problem (#1223)', () => {
   it('explains the port conflict for the dedicated exit code', () => {
     const hint = crashCauseHint({ exit_code: 78, signal: null });
-    expect(hint).toMatch(/port 3900 is already in use/i);
+    expect(hint).toMatch(/port 5023 is already in use/i);
     expect(hint).not.toMatch(/VRAM|RAM/);
   });
 
@@ -95,24 +95,24 @@ describe('the Rust failure messages reach the localised hint (#1223, #1933)', ()
   it.each([
     [
       'our own orphan',
-      'Port 3900 is in use by a VoiceStudio backend from an earlier session that never shut ' +
+      'Port 5023 is in use by a VoiceStudio backend from an earlier session that never shut ' +
         'down. It has no window to quit, so closing VoiceStudio will not release it. End it ' +
-        'Find and end it from a terminal:\n\n    lsof -nP -iTCP:3900 -sTCP:LISTEN',
+        'Find and end it from a terminal:\n\n    lsof -nP -iTCP:5023 -sTCP:LISTEN',
     ],
     [
       'a backend from another version',
-      'Port 3900 is in use by a VoiceStudio backend from version 0.1.0, left running by an ' +
+      'Port 5023 is in use by a VoiceStudio backend from version 0.1.0, left running by an ' +
         'earlier install. This build is 0.5.2, so it cannot use that one. End it from a ' +
-        'terminal:\n\n    lsof -nP -iTCP:3900 -sTCP:LISTEN',
+        'terminal:\n\n    lsof -nP -iTCP:5023 -sTCP:LISTEN',
     ],
     [
       'an unidentified listener',
-      'Port 3900 is already in use by another application, and VoiceStudio could not free it. ' +
+      'Port 5023 is already in use by another application, and VoiceStudio could not free it. ' +
         'Quit whatever is using that port and try again.',
     ],
     [
       'with the respawn suffix',
-      'Port 3900 is already in use by another application, and VoiceStudio could not free it. ' +
+      'Port 5023 is already in use by another application, and VoiceStudio could not free it. ' +
         'Quit whatever is using that port and try again.\n\nThe backend cannot restart until ' +
         'that port is free.',
     ],

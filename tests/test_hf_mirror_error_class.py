@@ -96,6 +96,19 @@ def test_no_class_without_configured_mirror(monkeypatch):
     assert failure.hf_mirror_hint(_TRANSFORMERS_874) == ""
 
 
+def test_windows_connect_timeout_is_connectivity_regardless_of_locale():
+    """Windows words the connect timeout per OS language, so the localized
+    OSError text matches none of the English signatures — the numeric
+    ``WinError 10060`` is the locale-independent marker. Without it a timed-out
+    HF request was neither retried nor classified (the audiobook render of a
+    fully cached model died with a bare ``ConnectTimeout`` / 10060)."""
+    reason = (
+        "[WinError 10060] A connection attempt failed because the connected "
+        "party did not properly respond after a period of time."
+    )
+    assert failure.is_hf_connectivity_error(reason) is True
+
+
 def test_official_endpoint_is_not_a_mirror(monkeypatch):
     monkeypatch.setenv("HF_ENDPOINT", "https://huggingface.co")
     assert failure.hf_mirror_hint(_TRANSFORMERS_874) == ""

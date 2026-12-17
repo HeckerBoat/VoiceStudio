@@ -55,14 +55,14 @@ it('never exports credentials, unsafe URLs, or unsupported client configurations
   for (const url of [
     '',
     'file:///tmp/backend',
-    'http://secret:password@localhost:3900',
+    'http://secret:password@localhost:5023',
     'https://host/?key=secret',
     'https://host/#secret',
   ]) {
     expect(mcpSetup('claude-code', url)).toBeNull();
   }
-  expect(mcpSetup('constructor', 'http://localhost:3900')).toBeNull();
-  expect(mcpSetup('twilio', 'http://localhost:3900')).toBeNull();
+  expect(mcpSetup('constructor', 'http://localhost:5023')).toBeNull();
+  expect(mcpSetup('twilio', 'http://localhost:5023')).toBeNull();
 });
 
 import { n8nSetup } from './n8n-setup';
@@ -105,7 +105,7 @@ it('does not leak credentials or turn unrelated directory cards into connectors'
   ]) {
     expect(n8nSetup('n8n', url)).toBeNull();
   }
-  expect(n8nSetup('twilio', 'http://localhost:3900')).toBeNull();
+  expect(n8nSetup('twilio', 'http://localhost:5023')).toBeNull();
 });
 
 import en from '../../i18n/locales/en.json';
@@ -148,7 +148,7 @@ it('backs every "Works with VoiceStudio" entry with a real catalog route, blocks
   // Prose belongs in translated hints: config and API snippets carry no
   // natural-language comments. The OpenAI Agents entry is a runnable script
   // whose inline comments document its code, so it is exempt.
-  for (const url of [base, 'https://gpu.example/vs', 'http://192.168.1.5:3900'])
+  for (const url of [base, 'https://gpu.example/vs', 'http://192.168.1.5:5023'])
     for (const [slug, setup] of Object.entries(INTEGRATION_SETUPS))
       if (slug !== 'openai-agents')
         for (const block of setup.blocks(url) ?? [])
@@ -215,7 +215,7 @@ it('keeps remote scheme, path prefix and credential placeholders without exporti
   );
 });
 it('never sends an API key to a remote plain-http backend', () => {
-  const insecure = 'http://192.168.1.5:3900';
+  const insecure = 'http://192.168.1.5:5023';
   for (const slug of ['claude-code', 'cursor', 'codex-cli'])
     expect(mcpSetup(slug, insecure)!.text).not.toMatch(/Authorization|bearer_token/);
   const stdio = INTEGRATION_SETUPS['model-context-protocol'].blocks(insecure)![1];
@@ -232,8 +232,8 @@ it('never sends an API key to a remote plain-http backend', () => {
   expect(INTEGRATION_SETUPS['model-context-protocol'].blocks(insecure)![0].text).not.toContain(
     'Authorization',
   );
-  expect(remoteAuth('http://localhost:3900')).toBe('none');
-  expect(remoteAuth('http://[::1]:3900')).toBe('none');
+  expect(remoteAuth('http://localhost:5023')).toBe('none');
+  expect(remoteAuth('http://[::1]:5023')).toBe('none');
 });
 
 import { openaiAgentsSetup } from './openai-agents-setup';
@@ -260,7 +260,7 @@ it('points the OpenAI Agents voice pipeline at the current backend without a sto
   ]) {
     expect(openaiAgentsSetup('openai-agents', url)).toBeNull();
   }
-  expect(openaiAgentsSetup('n8n', 'http://localhost:3900')).toBeNull();
+  expect(openaiAgentsSetup('n8n', 'http://localhost:5023')).toBeNull();
   // Registered like every other connector: badge, real capabilities, one block.
   const entry = integrationSetup('openai-agents')!;
   expect(entry.capabilities).toEqual(['speechApi', 'transcriptionApi', 'localLlm']);
@@ -295,12 +295,12 @@ it('mounts the host model cache at the image HF_HOME and adds no dead bind knob'
   }
 });
 it('reads the Agents SDK key only for a remote https backend', () => {
-  for (const url of ['http://192.168.1.5:3900', 'http://127.0.0.1:3900']) {
+  for (const url of ['http://192.168.1.5:5023', 'http://127.0.0.1:5023']) {
     const text = openaiAgentsSetup('openai-agents', url)!.text;
     expect(text).toContain('api_key="not-needed-locally"');
     expect(text).not.toContain('OMNIVOICE_API_KEY');
   }
-  expect(integrationSetup('openai-agents')!.blocks('http://192.168.1.5:3900')![0].hintKey).toBe(
+  expect(integrationSetup('openai-agents')!.blocks('http://192.168.1.5:5023')![0].hintKey).toBe(
     'integrationCatalog.apiInsecureHint',
   );
 });

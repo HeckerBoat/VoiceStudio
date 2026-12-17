@@ -195,7 +195,7 @@ async def _asgi_stream_post(path, form_data):
         "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
         "method": "POST", "scheme": "http", "path": path,
         "raw_path": path.encode(), "query_string": b"", "root_path": "",
-        "client": ("127.0.0.1", 50000), "server": ("127.0.0.1", 3900),
+        "client": ("127.0.0.1", 50000), "server": ("127.0.0.1", 5023),
         "headers": [
             (b"content-type", b"application/x-www-form-urlencoded"),
             (b"content-length", str(len(body)).encode()),
@@ -443,7 +443,7 @@ def test_stream_timeout_names_the_cpu_remedy_only_on_cpu(
     )
     err = events[-1][0]
     assert err["code"] == "generation_timeout"
-    assert ("CPU budget" in err["detail"]) is expect_cpu_copy
+    assert ("CPU-tuned engine" in err["detail"]) is expect_cpu_copy
 
 
 def test_stream_native_model_path(client, monkeypatch, tmp_path):

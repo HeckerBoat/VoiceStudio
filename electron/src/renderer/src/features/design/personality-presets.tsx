@@ -35,11 +35,11 @@ function sameRecipe(current: Record<string, string>, recipe: Record<string, stri
 }
 
 export function PersonalityPresets({
-  disabled,
+  disabled = false,
   attrs = {},
   onSelect,
 }: {
-  disabled: boolean;
+  disabled?: boolean;
   attrs?: Record<string, string>;
   onSelect: (attrs: Record<string, string>) => void;
 }) {

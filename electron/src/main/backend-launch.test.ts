@@ -65,19 +65,19 @@ it('launches the prepared source interpreter without syncing or downloading depe
 it('requires explicit source setup when no environment exists, even with uv installed', async () => {
   vi.stubEnv('OMNIVOICE_BACKEND_CMD', '');
   state.installed = false;
-  expect(await resolveSpawnPlan(3900)).toEqual({
+  expect(await resolveSpawnPlan(5023)).toEqual({
     error: expect.stringContaining('bun run setup:api'),
   });
 });
 it('preserves an explicitly configured command', async () => {
   vi.stubEnv('OMNIVOICE_BACKEND_CMD', '["custom-python", "-m", "uvicorn"]');
-  expect(await resolveSpawnPlan(3900)).toHaveProperty('argv', ['custom-python', '-m', 'uvicorn']);
+  expect(await resolveSpawnPlan(5023)).toHaveProperty('argv', ['custom-python', '-m', 'uvicorn']);
 });
 
 it('requires setup when an interpreter exists but required imports fail', async () => {
   vi.stubEnv('OMNIVOICE_BACKEND_CMD', '');
   state.ready = false;
-  expect(await resolveSpawnPlan(3900)).toEqual({
+  expect(await resolveSpawnPlan(5023)).toEqual({
     error: expect.stringContaining('bun run setup:api'),
   });
 });
@@ -85,14 +85,14 @@ it('requires setup when an interpreter exists but required imports fail', async 
 it('names the failing import or the absent interpreter instead of one vague message (#2555)', async () => {
   vi.stubEnv('OMNIVOICE_BACKEND_CMD', '');
   state.ready = false;
-  const incomplete = await resolveSpawnPlan(3900);
+  const incomplete = await resolveSpawnPlan(5023);
   if (!('error' in incomplete)) throw new Error('expected a setup error');
   expect(incomplete.error).toContain(
     "is incomplete: ModuleNotFoundError: No module named 'sentencepiece'.",
   );
 
   state.installed = false;
-  const missing = await resolveSpawnPlan(3900);
+  const missing = await resolveSpawnPlan(5023);
   if (!('error' in missing)) throw new Error('expected a setup error');
   expect(missing.error).toContain('is missing (no .venv');
   expect(missing.error).not.toContain('incomplete');
@@ -133,20 +133,20 @@ it('passes legacy storage to packaged backends while preserving explicit overrid
   state.packaged = true;
   vi.stubEnv('OMNIVOICE_DATA_DIR', undefined);
   vi.stubEnv('OMNIVOICE_CACHE_DIR', undefined);
-  expect(managedBackendSpawnOptions(3900).env).toMatchObject({
+  expect(managedBackendSpawnOptions(5023).env).toMatchObject({
     OMNIVOICE_DATA_DIR: '/legacy/data',
     OMNIVOICE_CACHE_DIR: '/legacy/models',
   });
   vi.stubEnv('OMNIVOICE_DATA_DIR', '/chosen/data');
   vi.stubEnv('OMNIVOICE_CACHE_DIR', '/chosen/models');
-  expect(managedBackendSpawnOptions(3900).env).toMatchObject({
+  expect(managedBackendSpawnOptions(5023).env).toMatchObject({
     OMNIVOICE_DATA_DIR: '/chosen/data',
     OMNIVOICE_CACHE_DIR: '/chosen/models',
   });
   state.packaged = false;
   vi.stubEnv('OMNIVOICE_DATA_DIR', undefined);
   vi.stubEnv('OMNIVOICE_CACHE_DIR', undefined);
-  expect(managedBackendSpawnOptions(3900).env.OMNIVOICE_DATA_DIR).toBeUndefined();
+  expect(managedBackendSpawnOptions(5023).env.OMNIVOICE_DATA_DIR).toBeUndefined();
 });
 
 it('names the program and runtime repair when the OS rejects a spawn', () => {
@@ -177,14 +177,14 @@ it('keeps a plain spawn failure message free of install advice', () => {
 });
 
 it('says what the launch did in a startup-budget failure', () => {
-  const budget = 'Backend did not answer on port 3900 within 300 s (OMNIVOICE_STARTUP_BUDGET_S).';
+  const budget = 'Backend did not answer on port 5023 within 300 s (OMNIVOICE_STARTUP_BUDGET_S).';
   expect(
-    startupTimeoutMessage(3900, 300_000, { owned: true, lastOutput: 'INFO: loading model' }),
+    startupTimeoutMessage(5023, 300_000, { owned: true, lastOutput: 'INFO: loading model' }),
   ).toBe(`${budget} Last output: INFO: loading model`);
-  expect(startupTimeoutMessage(3900, 300_000, { owned: true })).toBe(
+  expect(startupTimeoutMessage(5023, 300_000, { owned: true })).toBe(
     `${budget} It printed no output.`,
   );
-  expect(startupTimeoutMessage(3900, 300_000, { owned: false })).toBe(
+  expect(startupTimeoutMessage(5023, 300_000, { owned: false })).toBe(
     `${budget} Nothing was spawned for this attempt.`,
   );
 });
@@ -246,10 +246,10 @@ it('tells the backend the dev renderer port so Sharing reports the real UI port'
   vi.stubEnv('OMNIVOICE_UI_PORT', '');
   vi.stubEnv('VOICESTUDIO_UI_PORT', '');
   vi.stubEnv('ELECTRON_RENDERER_URL', 'http://localhost:4102');
-  expect(managedBackendSpawnOptions(3900).env.OMNIVOICE_UI_PORT).toBe('4102');
+  expect(managedBackendSpawnOptions(5023).env.OMNIVOICE_UI_PORT).toBe('4102');
   vi.stubEnv('OMNIVOICE_UI_PORT', '4200');
-  expect(managedBackendSpawnOptions(3900).env.OMNIVOICE_UI_PORT).toBe('4200');
+  expect(managedBackendSpawnOptions(5023).env.OMNIVOICE_UI_PORT).toBe('4200');
   vi.stubEnv('OMNIVOICE_UI_PORT', '');
   vi.stubEnv('ELECTRON_RENDERER_URL', '');
-  expect(managedBackendSpawnOptions(3900).env.OMNIVOICE_UI_PORT).toBe('');
+  expect(managedBackendSpawnOptions(5023).env.OMNIVOICE_UI_PORT).toBe('');
 });

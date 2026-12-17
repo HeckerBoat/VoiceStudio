@@ -74,6 +74,31 @@ it.each([null, 'cuda', 'compute'])(
   },
 );
 
+it('no longer offers a compute-time budget (owner decision, 2026-12-15)', async () => {
+  mock.api.mockImplementation(async (path: string) => {
+    if (path === '/system/info') return { platform: 'win32', arch: 'x64', python: '3.12' };
+    if (path === '/api/settings/cuda-device') return { value: 'auto', devices: [] };
+    if (path === '/api/settings/compute-device') {
+      return { value: 'auto', effective_family: 'cuda', available_families: ['cpu', 'cuda'] };
+    }
+    if (path === '/model/loaded') return { models: [], count: 0 };
+    return {};
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <PerformanceSettings />
+    </QueryClientProvider>,
+  );
+  // The section, both rows and the /system/set-env writer are all gone: a task
+  // is no longer bounded by a configurable compute budget.
+  await screen.findByRole('switch', { name: 'settings.offload_after_generation' });
+  expect(screen.queryByText('settings.generate_budget_title')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('settings.generate_timeout_gpu')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('settings.generate_timeout_cpu')).not.toBeInTheDocument();
+  expect(mock.api).not.toHaveBeenCalledWith('/system/set-env', expect.anything());
+});
+
 it('saves the offload-to-RAM toggle and locks it when an env var pins it (#2618)', async () => {
   let state = { enabled: false, env_pinned: false, device: 'cuda' };
   mock.api.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -120,5 +145,5 @@ it('saves the offload-to-RAM toggle and locks it when an env var pins it (#2618)
     'aria-disabled',
     'true',
   );
-  expect(screen.getByText('settings.generate_timeout_shadowed_note')).toBeInTheDocument();
+  expect(screen.getByText('settings.env_pinned_note')).toBeInTheDocument();
 });

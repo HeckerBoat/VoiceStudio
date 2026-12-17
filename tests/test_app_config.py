@@ -29,7 +29,7 @@ def test_python_runtime_reads_the_central_app_config() -> None:
 def test_python_rejects_invalid_electron_proxy_ports() -> None:
     from core.app_config import _validate_port_layout
 
-    for ports in ((3900, 3901, 65535), (3900, 3903, 3902)):
+    for ports in ((5023, 3901, 65535), (5023, 3903, 3902)):
         try:
             _validate_port_layout(*ports)
         except TypeError:
@@ -51,5 +51,5 @@ def test_active_launchers_do_not_mirror_default_port_literals() -> None:
         source = (ROOT / relative).read_text(encoding="utf-8")
         source = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
         source = re.sub(r"//.*", "", source)
-        for port in (3900, 3901, 3902, 3903):
+        for port in (5023, 3901, 3902, 3903):
             assert str(port) not in source, f"{relative} mirrors port {port}"

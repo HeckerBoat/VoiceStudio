@@ -29,7 +29,7 @@ Drop into your MCP client config (Claude Desktop, Claude Code at `~/.claude.json
         "--directory", "<OMNIVOICE_HOME>",
         "run", "python", "-m", "backend.mcp_server"
       ],
-      "env": { "OMNIVOICE_API_URL": "http://localhost:3900" }
+      "env": { "OMNIVOICE_API_URL": "http://localhost:5023" }
     }
   }
 }
@@ -46,7 +46,7 @@ The MCP server needs the FastAPI backend running:
 ```bash
 # Foreground (logs in terminal)
 cd "$OMNIVOICE_HOME"
-uv run uvicorn main:app --app-dir backend --host 127.0.0.1 --port 3900
+uv run uvicorn main:app --app-dir backend --host 127.0.0.1 --port 5023
 
 # Detached, via the helper script in this skill
 scripts/start-backend.sh                                  # idempotent
@@ -74,7 +74,7 @@ Cached on subsequent boots.
 | Var | Default | Purpose |
 |---|---|---|
 | `OMNIVOICE_HOME` | `~/VoiceStudio` | Where the VoiceStudio repo is cloned (used by scripts in this skill) |
-| `OMNIVOICE_API_URL` | `http://localhost:3900` | MCP server's target backend URL |
+| `OMNIVOICE_API_URL` | `http://localhost:5023` | MCP server's target backend URL |
 | `OMNIVOICE_TTS_BACKEND` | `omnivoice` | Switch engine: `cosyvoice`, `mlx-audio`, `voxcpm2`, `moss-tts-nano`, `kittentts` |
 | `HF_TOKEN` | (none) | Only needed for gated pyannote diarization models — basic TTS does not require one |
 
@@ -83,7 +83,7 @@ Cached on subsequent boots.
 | Symptom | Cause | Fix |
 |---|---|---|
 | MCP tool returns connection error | Backend not running | `scripts/start-backend.sh` |
-| `address already in use` | Stale uvicorn on 3900 | `lsof -nP -iTCP:3900 -sTCP:LISTEN` → `kill -TERM <pid>` |
+| `address already in use` | Stale uvicorn on 5023 | `lsof -nP -iTCP:5023 -sTCP:LISTEN` → `kill -TERM <pid>` |
 | `FastMCP.__init__() got unexpected keyword argument 'version'` | mcp SDK ≥ 1.10 dropped `version`/`description`, checkout pre-dates [#112](https://github.com/debpalash/VoiceStudio/pull/112) | Update the checkout or apply the 3-line patch manually |
 | First call hangs 5-10 min | Model download from HuggingFace | Watch `~/.cache/huggingface/hub/models--k2-fsa--OmniVoice/` grow |
 | `/health` returns 500 | Alembic migration failed | Inspect `<data_dir>/crash_log.txt` |

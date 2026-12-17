@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
 const ui = process.env.VOICESTUDIO_UI_URL || 'http://localhost:3902';
-const backend = process.env.VOICESTUDIO_BACKEND_URL || 'http://127.0.0.1:3900';
+const backend = process.env.VOICESTUDIO_BACKEND_URL || 'http://127.0.0.1:5023';
 
 async function json(path) {
   const response = await fetch(backend + path, { signal: AbortSignal.timeout(15_000) });

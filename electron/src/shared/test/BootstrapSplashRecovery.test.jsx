@@ -73,7 +73,7 @@ describe('useBootstrapStage — #879 IPC-dead watchdog', () => {
 
     expect(result.current.stage).toBe('ready');
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://127.0.0.1:3900/health',
+      'http://127.0.0.1:5023/health',
       expect.objectContaining({ cache: 'no-store' }),
     );
     // The IPC-fallback breadcrumb for diagnostic bundles / auto bug reports.

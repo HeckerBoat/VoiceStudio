@@ -147,10 +147,12 @@ def test_the_message_explains_the_first_run_download_case(gen):
     assert "retry" in msg.lower()
 
 
-def test_the_message_names_the_override(gen):
-    """Someone on slow CPU-only hardware needs a way through, not just an
-    explanation."""
-    assert "OMNIVOICE_GENERATE_TIMEOUT_S" in _reraise(gen, TimeoutError())
+def test_the_message_states_there_is_no_compute_budget(gen):
+    """A compute-time budget no longer exists (owner decision, 2026-12-15), so
+    the message must not send anyone to a setting that was removed."""
+    msg = _reraise(gen, TimeoutError())
+    assert "OMNIVOICE_GENERATE_TIMEOUT_S" not in msg
+    assert "24-hour" in msg
 
 
 def test_an_empty_timeout_message_does_not_end_the_sentence_in_a_colon(gen):

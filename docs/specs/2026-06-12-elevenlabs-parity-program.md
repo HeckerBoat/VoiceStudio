@@ -51,7 +51,7 @@ half); timeline segment editor (#348); Scalar at `/docs` (#307).
 | 2.2 | **MCP server v1**: mount existing FastMCP at `/mcp` (lifespan composition), `transcribe` tool with loopback gate, `X-VoiceStudio-Client-Id` middleware + `mcp_client_bindings` table (alembic), stdio shim, Settings bindings UI | Spec 2 | M | — |
 | 2.3 | **Remote backend rungs 1–3**: Backend URL setting + `/health` handshake; `OMNIVOICE_API_KEY` bearer on all non-loopback HTTP+WS (extend `NetworkAccessMiddleware`; token still required behind Tailscale Serve); `docs/remote-gpu.md` Tailscale page (MagicDNS + Serve + headscale note + "never Funnel without the key") | §R2 rungs 1–3 | M | — |
 | 2.4 | **Remote LLM endpoint UI**: Settings fields (base URL, model, optional API key) feeding `llm_backend.py`; verified drop-in for Ollama/vLLM/LM Studio | §R2 rung 4 | S–M | — |
-| 2.5 | **Agentic v1**: `docs/agentic-voice.md` (pipecat + LiveKit recipes against `:3900/v1`) + a pipecat smoke test in CI-optional lane; fix param/streaming mismatches it exposes | Action 15, §R1 v1 | S–M | 2.3 (remote auth story referenced by the docs) |
+| 2.5 | **Agentic v1**: `docs/agentic-voice.md` (pipecat + LiveKit recipes against `:5023/v1`) + a pipecat smoke test in CI-optional lane; fix param/streaming mismatches it exposes | Action 15, §R1 v1 | S–M | 2.3 (remote auth story referenced by the docs) |
 
 ## Wave 3 — dubbing completion (what dub users judge us on)
 

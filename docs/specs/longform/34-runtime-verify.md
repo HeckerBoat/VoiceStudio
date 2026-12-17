@@ -1211,7 +1211,7 @@ built from `_BASE_SCHEMA` (so the job-library cases run against the existing sch
       flag i18n-miss / React-key warnings for this spec).
 
 ### E. Manual runtime checklist (Layer 2 — human, running app)
-Run `bun run dev` (vite on :3901 — see config note) with the backend on :3900, or the
+Run `bun run dev` (vite on :3901 — see config note) with the backend on :5023, or the
 desktop build; use a real installed engine (or the bundled demo voice) so synthesis is
 real. Verify on the local platform; spot-check the other two platforms or delegate.
 (All local — no cloud/account/key; local-first, C2.)

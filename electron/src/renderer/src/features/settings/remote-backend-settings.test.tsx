@@ -32,8 +32,8 @@ afterEach(() => {
 function renderSettings(remote = false) {
   mock.getConnection.mockResolvedValue(
     remote
-      ? { remote: true, url: 'https://old-box:3900', authenticated: false }
-      : { remote: false, url: 'http://127.0.0.1:3900', authenticated: false },
+      ? { remote: true, url: 'https://old-box:5023', authenticated: false }
+      : { remote: false, url: 'http://127.0.0.1:5023', authenticated: false },
   );
   render(
     <QueryClientProvider
@@ -47,13 +47,13 @@ function renderSettings(remote = false) {
 it('tests and connects without retaining the master credential in the renderer', async () => {
   mock.testRemote.mockResolvedValue({
     ok: true,
-    target: 'https://gpu-box:3900',
+    target: 'https://gpu-box:5023',
     detail: '0.5.2 on cuda',
     authenticated: true,
   });
   mock.useRemote.mockResolvedValue({
     ok: true,
-    target: 'https://gpu-box:3900',
+    target: 'https://gpu-box:5023',
     detail: '',
     authenticated: true,
   });
@@ -61,13 +61,13 @@ it('tests and connects without retaining the master credential in the renderer',
 
   const url = await screen.findByRole('textbox', { name: 'settings.remote_backend_url' });
   const key = document.querySelector<HTMLInputElement>('input[type="password"]')!;
-  fireEvent.change(url, { target: { value: 'https://gpu-box:3900' } });
+  fireEvent.change(url, { target: { value: 'https://gpu-box:5023' } });
   fireEvent.change(key, { target: { value: 'master-secret' } });
   fireEvent.click(screen.getByRole('button', { name: 'settings.remote_backend_test' }));
 
   await waitFor(() =>
     expect(mock.testRemote).toHaveBeenCalledWith({
-      url: 'https://gpu-box:3900',
+      url: 'https://gpu-box:5023',
       apiKey: 'master-secret',
     }),
   );
@@ -76,7 +76,7 @@ it('tests and connects without retaining the master credential in the renderer',
 
   fireEvent.click(screen.getByRole('button', { name: 'settings.remote_backend_save' }));
   await waitFor(() =>
-    expect(mock.useRemote).toHaveBeenCalledWith({ url: 'https://gpu-box:3900', apiKey: '' }),
+    expect(mock.useRemote).toHaveBeenCalledWith({ url: 'https://gpu-box:5023', apiKey: '' }),
   );
   expect(mock.reload).toHaveBeenCalledOnce();
 });
@@ -84,7 +84,7 @@ it('tests and connects without retaining the master credential in the renderer',
 it('always leaves a saved remote connection with a local recovery action', async () => {
   mock.useLocal.mockResolvedValue({
     remote: false,
-    url: 'http://127.0.0.1:3900',
+    url: 'http://127.0.0.1:5023',
     authenticated: false,
   });
   renderSettings(true);

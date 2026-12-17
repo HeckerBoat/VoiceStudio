@@ -21,7 +21,7 @@ vi.mock('./client', () => ({
   apiJson: vi.fn(),
   apiPost: vi.fn(async () => ({ job_id: 'j1', status: 'queued', queue_position: 0 })),
   apiDelete: vi.fn(),
-  API: 'http://127.0.0.1:3900',
+  API: 'http://127.0.0.1:5023',
 }));
 
 import { apiPost } from './client';

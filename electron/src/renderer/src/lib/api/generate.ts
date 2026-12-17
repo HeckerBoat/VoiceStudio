@@ -402,10 +402,7 @@ export async function generateClone(
   // budget read still in flight (just after connecting) is awaited briefly so
   // an operator-raised timeout is not missed.
   if (generateBudgetPending()) await generateBudgetSettled(2_000);
-  const backstop = setTimeout(
-    forwardAbort,
-    generateAbortMs(input.text.length, reportedGenerateBudget()),
-  );
+  const backstop = setTimeout(forwardAbort, generateAbortMs(reportedGenerateBudget()));
   const finishActivity = beginAppActivity('synthesis');
   try {
     const res = await apiFetch('/generate', {

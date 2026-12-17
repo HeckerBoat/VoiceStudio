@@ -1,4 +1,4 @@
-﻿import { chromium } from 'playwright';
+import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -19,7 +19,7 @@ const page = await browser.newPage({ permissions: ['microphone'] });
 let id;
 const name = 'Consent fixture ' + Date.now();
 try {
-  const created = await page.request.post('http://127.0.0.1:3900/profiles', {
+  const created = await page.request.post('http://127.0.0.1:5023/profiles', {
     multipart: {
       name,
       kind: 'design',
@@ -46,7 +46,7 @@ try {
   await stop.click();
   assert.equal((await submitted).status(), 200);
   await pane.getByText(t.verified, { exact: true }).waitFor();
-  const saved = await (await page.request.get('http://127.0.0.1:3900/profiles/' + id)).json();
+  const saved = await (await page.request.get('http://127.0.0.1:5023/profiles/' + id)).json();
   assert.equal(saved.verified_own_voice, 1);
   assert.equal(saved.consent_text, t.consent_statement);
   await pane.getByRole('button', { name: t.consent_revoke, exact: true }).click();
@@ -56,12 +56,12 @@ try {
   await pane.getByRole('button', { name: 'Confirm', exact: true }).click();
   assert.equal((await revoked).status(), 200);
   await pane.getByRole('button', { name: t.consent_record, exact: true }).waitFor();
-  const cleared = await (await page.request.get('http://127.0.0.1:3900/profiles/' + id)).json();
+  const cleared = await (await page.request.get('http://127.0.0.1:5023/profiles/' + id)).json();
   assert.equal(cleared.verified_own_voice, 0);
   console.log(
     'Prerecorded fixture consent capture, backend persistence, confirmation and revocation passed.',
   );
 } finally {
-  if (id) await page.request.delete('http://127.0.0.1:3900/profiles/' + id);
+  if (id) await page.request.delete('http://127.0.0.1:5023/profiles/' + id);
   await browser.close();
 }

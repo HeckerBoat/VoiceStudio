@@ -1,7 +1,7 @@
 """Other websites must not drive the local API (core.browser_guard).
 
 A page the user visits can send form POSTs, no-cors fetches and WebSocket
-handshakes to 127.0.0.1:3900, or rebind its own hostname onto it. These tests
+handshakes to 127.0.0.1:5023, or rebind its own hostname onto it. These tests
 pin the refusal paths and, just as importantly, that the first-party UI and
 non-browser clients keep working.
 """
@@ -296,9 +296,9 @@ def test_rebound_hostname_is_refused_even_when_same_origin(default_hosts, monkey
         return network_share.ShareState()
 
     monkeypatch.setattr(network_share, "enable", fake_enable)
-    client = _client("http://evil.example:3900")
+    client = _client("http://evil.example:5023")
     response = client.post(
-        "/system/network/enable", headers={"Origin": "http://evil.example:3900"}
+        "/system/network/enable", headers={"Origin": "http://evil.example:5023"}
     )
     assert response.status_code == 403
     assert "OMNIVOICE_ALLOWED_HOSTS" in response.json()["detail"]
@@ -315,14 +315,14 @@ def test_rebound_hostname_is_refused_even_when_same_origin(default_hosts, monkey
 @pytest.mark.parametrize(
     "base_url",
     [
-        "http://localhost:3900",
-        "http://127.0.0.1:3900",
+        "http://localhost:5023",
+        "http://127.0.0.1:5023",
         "http://192.168.1.20:3901",  # LAN share by address
-        "http://app.localhost:3900",
+        "http://app.localhost:5023",
         "http://gpu-box.tail1234.ts.net",  # tailscale serve
-        "http://host.docker.internal:3900",  # n8n / Open WebUI in Docker Desktop
-        "http://gateway.docker.internal:3900",
-        "http://host.containers.internal:3900",  # Podman
+        "http://host.docker.internal:5023",  # n8n / Open WebUI in Docker Desktop
+        "http://gateway.docker.internal:5023",
+        "http://host.containers.internal:5023",  # Podman
     ],
 )
 def test_default_host_names_pass(default_hosts, base_url):
@@ -332,9 +332,9 @@ def test_default_host_names_pass(default_hosts, base_url):
 def test_host_values_parse_strictly(default_hosts):
     from core.browser_guard import host_allowed
 
-    assert host_allowed("[::1]:3900")
-    assert host_allowed("[::ffff:127.0.0.1]:3900")
-    assert host_allowed("LOCALHOST.:3900")
+    assert host_allowed("[::1]:5023")
+    assert host_allowed("[::ffff:127.0.0.1]:5023")
+    assert host_allowed("LOCALHOST.:5023")
     assert host_allowed(None)  # no Host header: not a browser
     for value in ("evil.example", "localhost.evil.example", "127.0.0.1@evil.example", "a b"):
         assert not host_allowed(value), value
@@ -342,7 +342,7 @@ def test_host_values_parse_strictly(default_hosts):
 
 def test_configured_host_names_pass(default_hosts, monkeypatch):
     monkeypatch.setenv("OMNIVOICE_ALLOWED_HOSTS", "media.lan,.home.example")
-    assert _client("http://media.lan:3900").get("/system/network/state").status_code == 200
+    assert _client("http://media.lan:5023").get("/system/network/state").status_code == 200
     assert _client("http://nas.home.example").get("/system/network/state").status_code == 200
     assert _client("http://other.example").get("/system/network/state").status_code == 403
 
@@ -361,7 +361,7 @@ def test_credentialed_remote_clients_are_not_host_checked(default_hosts, monkeyp
     assert client.get("/v1/audio/voices").status_code == 401
     # A rebinding page reaches the backend over loopback; a made-up
     # credential must not lift the host check there.
-    rebound = _client("http://evil.example:3900")
+    rebound = _client("http://evil.example:5023")
     assert rebound.get(
         "/system/network/state", headers={"Authorization": "Bearer guess"}
     ).status_code == 403
@@ -422,7 +422,7 @@ def test_loopback_proxy_with_an_admin_session_is_not_host_checked_but_a_pin_is(d
 
 
 def test_host_refusal_says_where_to_configure_the_desktop_app(default_hosts):
-    detail = _client("http://evil.example:3900").get("/system/network/state").json()["detail"]
+    detail = _client("http://evil.example:5023").get("/system/network/state").json()["detail"]
     assert "OMNIVOICE_ALLOWED_HOSTS" in detail
     assert "~/.config/omnivoice/env" in detail
     assert "%USERPROFILE%\\.config\\omnivoice\\env" in detail

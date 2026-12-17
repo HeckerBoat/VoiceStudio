@@ -9,9 +9,12 @@ import {
 } from './media-authorization';
 import { isTrustedRenderer } from './trusted-renderer';
 import { replaceFile } from './replace-file';
+import { ensureOutputDirectory, resolveExportTarget } from './output-directory';
 import { encodeDownloadFailure, MAX_FAILURE_BODY_CHARS } from '../shared/download-failure';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { rm, stat, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import {
   app,
@@ -27,10 +30,12 @@ import type { BackendSupervisor } from './backend';
 import { extractWordScript } from './script-import';
 import type {
   BackendStatus,
+  DeletePathRequest,
   NativePermissions,
   NativePermissionStatus,
   SaveAudioRequest,
   SaveAudioResult,
+  SaveAudioToDirectoryRequest,
   SaveDataRequest,
 } from '../preload/index.d';
 import {
@@ -73,6 +78,9 @@ export const CHANNELS = {
   maintenanceScanUninstall: 'maintenance:scanUninstall',
   maintenancePurgeUninstall: 'maintenance:purgeUninstall',
   filesSaveAudio: 'files:saveAudio',
+  filesSaveAudioToDirectory: 'files:saveAudioToDirectory',
+  filesChooseDirectory: 'files:chooseDirectory',
+  filesDeletePath: 'files:deletePath',
   filesSaveData: 'files:saveData',
   filesRevealPath: 'files:revealPath',
   filesOpenExternal: 'files:openExternal',
@@ -154,6 +162,21 @@ function assertSaveAudioRequest(value: unknown): SaveAudioRequest {
   };
 }
 
+function assertSaveAudioToDirectoryRequest(value: unknown): SaveAudioToDirectoryRequest {
+  if (typeof value !== 'object' || value === null) throw new Error('Invalid save request');
+  const req = value as Partial<SaveAudioToDirectoryRequest>;
+  if (req.method !== undefined && req.method !== 'GET' && req.method !== 'POST') {
+    throw new Error('Invalid download method');
+  }
+  return {
+    url: assertString(req.url, 'audio url'),
+    directory: assertString(req.directory, 'output folder'),
+    fileName: assertString(req.fileName, 'file name'),
+    method: req.method,
+    ...(typeof req.bookmark === 'string' ? { bookmark: req.bookmark } : {}),
+  };
+}
+
 function assertSaveDataRequest(value: unknown): SaveDataRequest {
   if (typeof value !== 'object' || value === null) throw new Error('Invalid save request');
   const req = value as Partial<SaveDataRequest>;
@@ -162,6 +185,60 @@ function assertSaveDataRequest(value: unknown): SaveDataRequest {
     data: req.data,
     suggestedName: portableFilename(assertString(req.suggestedName, 'file name')),
   };
+}
+
+function assertDeletePathRequest(value: unknown): DeletePathRequest {
+  if (typeof value !== 'object' || value === null) throw new Error('Invalid delete request');
+  const req = value as Partial<DeletePathRequest>;
+  return {
+    path: assertString(req.path, 'path'),
+    ...(typeof req.bookmark === 'string' ? { bookmark: req.bookmark } : {}),
+  };
+}
+
+/**
+ * Files this app exported into a user-chosen folder, persisted in userData so
+ * the queue can still clean them up after a restart. `files:deletePath` only
+ * ever removes a path from this manifest, never an arbitrary absolute path.
+ */
+const exportedFiles = new Set<string>();
+let exportedManifestPath = '';
+
+function exportedManifest(): string {
+  if (!exportedManifestPath) {
+    exportedManifestPath = join(app.getPath('userData'), 'exported-outputs.json');
+  }
+  return exportedManifestPath;
+}
+
+function loadExportedFiles(): void {
+  if (exportedFiles.size) return;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(exportedManifest(), 'utf8'));
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed) {
+        if (typeof entry === 'string') exportedFiles.add(entry);
+      }
+    }
+  } catch {
+    // No manifest yet, or a corrupt one — start empty.
+  }
+}
+
+async function writeExportedFiles(): Promise<void> {
+  await writeFile(exportedManifest(), JSON.stringify([...exportedFiles]), 'utf8').catch(() => {});
+}
+
+async function rememberExportedFile(path: string): Promise<void> {
+  loadExportedFiles();
+  exportedFiles.add(resolve(path));
+  await writeExportedFiles();
+}
+
+async function forgetExportedFile(path: string): Promise<void> {
+  loadExportedFiles();
+  exportedFiles.delete(resolve(path));
+  await writeExportedFiles();
 }
 
 function assertTrustedMainFrame(
@@ -584,6 +661,69 @@ export function registerIpc(
       replaceFile(picked.filePath, Buffer.from(await res.arrayBuffer())),
     );
     return { canceled: false, path: picked.filePath };
+  });
+
+  ipcMain.handle(CHANNELS.filesChooseDirectory, async (event, raw: unknown) => {
+    const owner = getMainWindow();
+    assertTrustedMainFrame(event, owner);
+    const title = typeof raw === 'string' && raw.length <= 200 ? raw : undefined;
+    const picked = await dialog.showOpenDialog(
+      owner,
+      securityScopedDialogOptions({
+        ...(title ? { title } : {}),
+        properties: ['openDirectory', 'createDirectory'],
+      }),
+    );
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    return { path: picked.filePaths[0], bookmark: picked.bookmarks?.[0] ?? null };
+  });
+
+  ipcMain.handle(
+    CHANNELS.filesSaveAudioToDirectory,
+    async (event, raw: unknown): Promise<SaveAudioResult> => {
+      const owner = windowFor(event) ?? getMainWindow();
+      assertTrustedMainFrame(event, owner);
+      const req = assertSaveAudioToDirectoryRequest(raw);
+      const source = resolveBackendDownloadUrl(req.url, supervisor.baseUrl);
+      const res = await net.fetch(source, {
+        method: req.method ?? 'GET',
+        headers: supervisor.requestHeaders(),
+        bypassCustomProtocolHandlers: true,
+      });
+      if (!res.ok) throw new Error(await downloadFailureMessage(res));
+      const data = Buffer.from(await res.arrayBuffer());
+      return withSecurityScopedBookmark(req.bookmark, async () => {
+        await ensureOutputDirectory(req.directory);
+        const target = await resolveExportTarget(req.directory, req.fileName);
+        await replaceFile(target, data);
+        await rememberExportedFile(target);
+        return { canceled: false, path: target };
+      });
+    },
+  );
+
+  ipcMain.handle(CHANNELS.filesDeletePath, async (event, raw: unknown): Promise<boolean> => {
+    const owner = windowFor(event) ?? getMainWindow();
+    assertTrustedMainFrame(event, owner);
+    const req = assertDeletePathRequest(raw);
+    if (!isAbsolute(req.path)) throw new Error('deletePath needs an absolute path');
+    return withSecurityScopedBookmark(req.bookmark, async () => {
+      loadExportedFiles();
+      const target = resolve(req.path);
+      if (!exportedFiles.has(target)) {
+        throw new Error('Refusing to delete a file this app did not export');
+      }
+      const info = await stat(target).catch(() => null);
+      if (!info) {
+        exportedFiles.delete(target);
+        await writeExportedFiles();
+        return false;
+      }
+      if (!info.isFile()) throw new Error('deletePath only removes files');
+      await rm(target, { force: true });
+      await forgetExportedFile(target);
+      return true;
+    });
   });
 
   ipcMain.handle(CHANNELS.filesSaveData, async (event, raw: unknown): Promise<SaveAudioResult> => {

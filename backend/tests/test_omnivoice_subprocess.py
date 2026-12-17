@@ -402,9 +402,61 @@ def test_sidecar_spawn_delegates_all_containment_to_nested_owner(monkeypatch, tm
         backend._proc = None
 
 
+def test_sidecar_spawn_forces_utf8_mode(monkeypatch, tmp_path):
+    """A sidecar interpreter must not inherit the host ANSI code page.
+
+    On Chinese/Japanese Windows the child's stdio and default-encoded
+    ``open()`` are cp936/cp932, so an engine printing or writing user text
+    with a character outside that code page (U+2011 in a narration script)
+    died with ``UnicodeEncodeError: 'gbk' codec can't encode character``.
+    """
+    from services import subprocess_backend as backend_module
+
+    captured = {}
+
+    class StubProcess:
+        stderr = io.BytesIO()
+
+        @staticmethod
+        def poll():
+            return None
+
+    def fake_spawn(argv, **kwargs):
+        captured.update(kwargs)
+        return StubProcess()
+
+    monkeypatch.setattr(_PlainBackend, "venv_python", classmethod(lambda cls: Path(sys.executable)))
+    monkeypatch.setattr(
+        _PlainBackend,
+        "sidecar_script",
+        classmethod(lambda cls: tmp_path / "stub.py"),
+    )
+    monkeypatch.setattr(backend_module, "spawn_owned", fake_spawn)
+    monkeypatch.setattr(backend_module, "_ensure_reaper_running", lambda: None)
+    monkeypatch.delenv("PYTHONUTF8", raising=False)
+    backend = _PlainBackend()
+    monkeypatch.setattr(backend, "_recv_with_timeout", lambda _timeout: {"op": "ready"})
+
+    try:
+        backend._spawn()
+    finally:
+        backend._proc = None
+    assert captured["env"]["PYTHONUTF8"] == "1"
+
+    # An explicit user setting is honoured, not overridden.
+    monkeypatch.setenv("PYTHONUTF8", "0")
+    backend = _PlainBackend()
+    monkeypatch.setattr(backend, "_recv_with_timeout", lambda _timeout: {"op": "ready"})
+    try:
+        backend._spawn()
+    finally:
+        backend._proc = None
+    assert captured["env"]["PYTHONUTF8"] == "0"
+
+
 def test_omnivoice_subprocess_recv_timeout_overrides_default():
     b = OmniVoiceSubprocessBackend()
-    assert b.recv_timeout_s == 300.0  # aligns with the generate budget
+    assert b.recv_timeout_s == 600.0  # aligns with the generate budget
 
 
 def test_omnivoice_subprocess_has_longer_spawn_budget_than_other_sidecars():
@@ -618,23 +670,21 @@ def test_subprocess_asr_timeout_error_message(monkeypatch):
     assert "OMNIVOICE_ASR_RECV_TIMEOUT_S" in str(exc.value)
 
 
-def test_generate_timeout_s_coordinates_with_engine_recv_timeout():
-    """Outer generation timeout must coordinate with engine sidecar timeout with bounded grace (#2103)."""
-    from services.model_manager import generate_timeout_s
+def test_generate_timeout_s_is_the_stuck_task_cap():
+    """The outer bound is the 24 h wedge cap — no compute-time budget, so an
+    engine's own sidecar receive timeout cannot raise it (#2103)."""
+    from services.model_manager import generate_timeout_s, JOB_WEDGE_CAP_S
 
     class _SlowEngine:
         recv_timeout_s = 900.0
 
-    # With 900s sidecar timeout, outer budget must include at least 5s grace (>= 905s).
-    budget = generate_timeout_s("short text", engine=_SlowEngine())
-    assert budget >= 905.0
-
     class _FastEngine:
         recv_timeout_s = 60.0
 
-    # For fast engines, the default GPU/CPU budget still applies as the floor.
-    budget_fast = generate_timeout_s("short text", engine=_FastEngine(), execution_device="cuda")
-    assert budget_fast >= 300.0
+    assert generate_timeout_s("short text", engine=_SlowEngine()) == JOB_WEDGE_CAP_S
+    assert generate_timeout_s("short text", engine=_FastEngine(), execution_device="cuda") == (
+        JOB_WEDGE_CAP_S
+    )
 
 
 # ── roundtrip via the stub sidecar ─────────────────────────────────────────

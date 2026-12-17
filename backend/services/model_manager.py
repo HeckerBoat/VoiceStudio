@@ -1,5 +1,7 @@
 import asyncio
 import contextlib
+import contextvars
+import gc
 import logging
 import math
 import os
@@ -94,11 +96,6 @@ def _lazy_omnivoice():
 
 
 from core.config import IDLE_TIMEOUT_SECONDS, CPU_POOL_WORKERS
-from core.generate_budget import (
-    automatic_cpu_ceiling_s,
-    cpu_auto_budget_s,
-    length_bonus_s,
-)
 
 logger = logging.getLogger("omnivoice.model")
 
@@ -411,39 +408,31 @@ def __getattr__(name: str):
 # (generation.py, tts_stream.py) were the last unguarded dispatch — and the
 # residual on-main reports all fail on generate:start (audio). This is the same
 # guard generalised so every GPU dispatch shares one recovery path.
-_GENERATE_TIMEOUT_EXPLICIT = "OMNIVOICE_GENERATE_TIMEOUT_S" in os.environ
-GPU_JOB_TIMEOUT_S = float(os.environ.get("OMNIVOICE_GENERATE_TIMEOUT_S", "300.0"))
-_CONFIGURED_GPU_JOB_TIMEOUT_S = GPU_JOB_TIMEOUT_S
-# CPU synthesis is healthy but substantially slower than accelerated inference.
-# Keep a separate, bounded floor so a short render on CPU is not abandoned at
-# the GPU-oriented five-minute deadline (#1588).
+# There is no per-task compute-time budget (owner decision, 2026-12-15): the
+# configurable accelerated/CPU budgets (OMNIVOICE_GENERATE_TIMEOUT_S /
+# OMNIVOICE_CPU_GENERATE_TIMEOUT_S, the Settings "Compute-time budget" panel and
+# its /system/info + /system/set-env plumbing) are gone. A render is never
+# abandoned for being slow — only the hard wedge cap below
+# (OMNIVOICE_JOB_WEDGE_CAP_S, 24 h) can end a task, which is the project rule
+# for "this task is stuck".
 #
-# #1787 review fix: an explicit OMNIVOICE_CPU_GENERATE_TIMEOUT_S must ALWAYS
-# govern CPU dispatches, even when OMNIVOICE_GENERATE_TIMEOUT_S is ALSO
-# explicit. Before this flag existed, `universal_override` below treated any
-# explicit GENERATE_TIMEOUT_S as authoritative for CPU too, so the Settings
-# panel's "CPU budget" row could be saved and silently never apply whenever
-# the "Accelerated" row was also set — the exact defect (a control that looks
-# like it works and doesn't) issue #1787 exists to remove. Setting ONLY
-# OMNIVOICE_GENERATE_TIMEOUT_S keeps its historical "universal" behavior
-# unchanged (test_explicit_universal_generate_timeout_wins_on_cpu) — nobody
-# who already relies on that single-var override loses it. The only case that
-# changes is the previously-undocumented, previously-broken combination of
-# setting BOTH: the more specific (CPU) value now wins for CPU jobs, matching
-# what a user who filled in both Settings rows was told would happen.
-_CPU_GENERATE_TIMEOUT_EXPLICIT = "OMNIVOICE_CPU_GENERATE_TIMEOUT_S" in os.environ
-CPU_JOB_TIMEOUT_S = float(os.environ.get("OMNIVOICE_CPU_GENERATE_TIMEOUT_S", "600.0"))
-_CONFIGURED_CPU_JOB_TIMEOUT_S = CPU_JOB_TIMEOUT_S
-
-# Queue-wait budget — a SEPARATE, deliberately generous clock (#1190/#1202).
-# The execution bound above must never be spent waiting in line: a job queued
-# behind a busy 1-worker pool used to burn its whole 300s budget without
-# executing a single instruction and then be told it was "too heavy for the
-# available compute". Waiting long is normal on a 1-worker host (that is what
-# serialization means); waiting *forever* is not, so the queue still has a
-# bound — crossing it means saturation, which is a retryable 503, not a
-# too-heavy job.
+# Queue-wait budget — a SEPARATE clock (#1190/#1202), deliberately generous.
+# Waiting in line used to burn the execution budget; a job queued behind a busy
+# 1-worker pool is normal (that is what serialization means), waiting forever is
+# not. Crossing it means saturation, a retryable 503 rather than a too-heavy job.
 GPU_QUEUE_TIMEOUT_S = float(os.environ.get("OMNIVOICE_GPU_QUEUE_TIMEOUT_S", "1800.0"))
+
+#: Hard wedge cap: a single GPU-pool job that exceeds this much EXECUTION time
+#: is treated as wedged and SKIPPED, no matter how fresh its heartbeats are.
+#: Heartbeats (#1367/#1391) prove a job is *working*, not that it will ever
+#: finish — without an absolute cap a heartbeat-feeding job on slow hardware
+#: can hold a pool worker forever. On trigger the job's cancellation is
+#: signalled (sidecar engines are killed by their watchdog; chunked renders
+#: stop at the next chunk), then every resident model not leased by active
+#: work plus every sidecar process is unloaded and the allocator cache freed —
+#: the wedged task's VRAM/RAM footprint is reclaimed without a restart, and
+#: the caller gets a retryable skip notice. 0 disables the cap.
+JOB_WEDGE_CAP_S = float(os.environ.get("OMNIVOICE_JOB_WEDGE_CAP_S", "86400.0"))
 
 # ── model-load heartbeats (#1367) ────────────────────────────────────────────
 # A first-use generate on a subprocess engine DOWNLOADS the model inside the
@@ -559,137 +548,26 @@ class GpuPoolBusyError(TimeoutError):
         self.retry_after = max(1, int(round(retry_after)))
 
 
-def _explicit_budget_flags() -> "tuple[bool, bool]":
-    """(universal_explicit, cpu_explicit): is the accelerated / CPU budget set
-    by the user (env, or changed at runtime)? The single definition shared by
-    ``generate_timeout_s`` and ``generate_budget_s``."""
-    universal = (
-        _GENERATE_TIMEOUT_EXPLICIT
-        or GPU_JOB_TIMEOUT_S != _CONFIGURED_GPU_JOB_TIMEOUT_S
-    )
-    cpu_explicit = (
-        _CPU_GENERATE_TIMEOUT_EXPLICIT
-        or CPU_JOB_TIMEOUT_S != _CONFIGURED_CPU_JOB_TIMEOUT_S
-    )
-    return universal, cpu_explicit
-
-
 def generate_timeout_s(
     text: "str | None", *, engine: object = None, execution_device: "str | None" = None,
     min_vram_gb: float = 0.0, hardware_family: "str | None" = None,
     vram_gb: "float | None" = None,
     _include_sidecar_grace: bool = True,
 ) -> float:
-    """THE wall-clock execution budget for one synthesis job, scaled to input.
+    """The wall-clock bound for one synthesis job — the wedge cap, never a budget.
 
-    Single source of truth for every TTS dispatch (#1190/#1202). The
-    length-scaled budget landed in v0.3.22 but was wired into only two call
-    sites in generation.py's classic path — the streaming path the UI tries
-    FIRST, plus /v1/audio/speech, batch, dub and archetype previews, all still
-    used the flat 300s, which is why 0.3.22 users kept seeing "exceeded 300s"
-    on long inputs. Lives here (not in a router) so every router shares it
-    without importing generation.py.
+    Every TTS dispatch (generation, streaming, batch, dub, archetypes, voice
+    conversion) calls this, so it stays the single source of truth for "how long
+    may one job run". Since the compute-time budget was removed (owner decision,
+    2026-12-15) there is no accelerated/CPU budget and no length scaling: a slow
+    render is never abandoned, and the only bound left is
+    ``JOB_WEDGE_CAP_S`` — the project rule that a task running past 24 hours is
+    wedged and gets skipped.
 
-    Policy: floor at the configured OMNIVOICE_GENERATE_TIMEOUT_S (accelerated
-    hosts) or OMNIVOICE_CPU_GENERATE_TIMEOUT_S (CPU hosts — the latter wins
-    for CPU whenever it is itself explicit, even if the former also is; see
-    the #1787 comment on the module-level constants), plus 1s per 40
-    characters past a 1200-character free allowance — a wedged job is caught
-    in minutes, not hours.
-
-    #2609: that length term is nothing next to CPU speed (a render is often
-    10-50x slower than on a GPU), so a CPU dispatch on the DEFAULT CPU budget
-    instead scales at ``core.generate_budget.CPU_SECONDS_PER_CHAR`` per
-    character, capped at ``CPU_AUTO_CAP_S`` (still finite, so a wedged engine
-    is caught). Any explicit budget keeps the formula above untouched. The
-    model cold-load is NOT part of this clock (it has its own budget, see the
-    prewarm in the generate router), and each streamed chunk is budgeted from
-    its own text.
-
-    #1804: "accelerated" is not one performance class. A card with less VRAM
-    than the engine declares it needs pages to system RAM over PCIe and renders
-    SLOWER than the same machine's CPU would — yet, judged by device family
-    alone, it was handed HALF the CPU budget. That inversion is what three 4 GB
-    reporters hit (#1226 GTX 1650 Ti, #1222 Quadro P2000, #1804 GTX 1650), all
-    on the engine that declares a 6 GB floor. Every layer already knew: routing
-    raises a caveat, the preflight toast warns, and the timeout message names
-    the card. Only the budget ignored it. So an under-provisioned accelerator
-    now floors at the CPU budget — the class of hardware it actually performs
-    like. ``min_vram_gb`` is the engine's declared floor; callers that pass
-    ``engine`` get it read off the engine automatically. Native runtimes pass
-    an explicit ``vram_gb=0`` when their dedicated-memory probe failed; that
-    unknown capacity gets the same conservative CPU-class budget without
-    claiming the card is under-provisioned in user-facing diagnostics.
+    The device/engine parameters are kept because every call site passes them
+    and they document what the caller knows; they no longer change the answer.
     """
-    base = GPU_JOB_TIMEOUT_S
-    explicit_budget = _GENERATE_TIMEOUT_EXPLICIT or GPU_JOB_TIMEOUT_S != _CONFIGURED_GPU_JOB_TIMEOUT_S
-    # True only for a CPU dispatch running on the DEFAULT CPU budget: that case
-    # scales with input length at CPU speed (#2609). Any explicit budget —
-    # either row — stays authoritative and keeps the legacy formula.
-    cpu_auto_scaled = False
-    try:
-        from core.device_caps import detect_host_caps
-        caps = detect_host_caps()
-        family = execution_device or caps.family
-        if not min_vram_gb and engine is not None:
-            min_vram_gb = float(getattr(engine, "min_vram_gb", 0.0) or 0.0)
-        if execution_device is None and engine is not None:
-            from services.engine_routing import runtime_compute_profile
-            profile = runtime_compute_profile(engine, caps)
-            family = profile["effective_device"]
-            min_vram_gb = profile["min_vram_gb"]
-            hardware_family = profile.get("runtime_hardware_family")
-            vram_gb = profile.get("runtime_vram_gb")
-        universal_override, cpu_explicit = _explicit_budget_flags()
-        # An explicit (env-set, or runtime-changed the same way tests do)
-        # CPU budget is more specific than the universal override and always
-        # wins for CPU dispatches — see the #1787 comment above.
-        if family == "cpu" and (cpu_explicit or not universal_override):
-            base = CPU_JOB_TIMEOUT_S
-            explicit_budget = cpu_explicit
-            cpu_auto_scaled = not cpu_explicit
-        elif not universal_override and family in (
-            "cuda", "rocm", "vulkan", "xpu",
-        ):
-            from services.engine_routing import under_provisioned_vram
-
-            runtime_family = hardware_family or family
-            unknown_dedicated_vram = (
-                min_vram_gb > 0
-                and runtime_family in ("cuda", "rocm", "xpu", "vulkan")
-                and vram_gb is not None
-                and float(vram_gb or 0.0) <= 0
-            )
-            if unknown_dedicated_vram or under_provisioned_vram(
-                caps, min_vram_gb, family=hardware_family, vram_gb=vram_gb,
-            ):
-                # `max`, never a plain assignment: an operator who raised the
-                # accelerated budget above the CPU one must not have it cut.
-                base = max(base, CPU_JOB_TIMEOUT_S)
-    except Exception:
-        # Device probing is advisory here; the configured universal bound is
-        # still safe when a platform probe is unavailable during startup.
-        pass
-
-    # If the engine specifies its own sidecar receive timeout (e.g. SubprocessBackend
-    # engines like Confucius, Dots, Moss, Supertonic), the outer execution budget
-    # must not cut the sidecar off early (#2103). A bounded 5s grace period ensures
-    # the sidecar's watchdog timer fires and surfaces its actionable timeout error
-    # before the outer pool cancellation cuts it off.
-    sidecar_grace = 0.0
-    if not explicit_budget and engine is not None and hasattr(engine, "recv_timeout_s"):
-        try:
-            sidecar_timeout = float(engine.recv_timeout_s)
-            if math.isfinite(sidecar_timeout) and sidecar_timeout > 0:
-                base = max(base, sidecar_timeout)
-                sidecar_grace = 5.0 if _include_sidecar_grace else 0.0
-        except (TypeError, ValueError):
-            pass  # Invalid optional engine metadata cannot disable the outer guard.
-
-    chars = len(text or "")
-    if cpu_auto_scaled:
-        return cpu_auto_budget_s(base, chars) + sidecar_grace
-    return base + length_bonus_s(chars) + sidecar_grace
+    return JOB_WEDGE_CAP_S
 
 
 def _retry_after_estimate(stats: dict) -> float:
@@ -755,6 +633,337 @@ def _log_safe(what: str) -> str:
     return log_safe(what, limit=120)
 
 
+#: Worker threads abandoned mid-execution (budget overrun or the caller went
+#: away) and still running. Python cannot kill them, so each keeps holding the
+#: device until it finishes on its own (#730/#1190). Each entry maps the job's
+#: concurrent future (which completes exactly when the zombie thread exits) to
+#: the monotonic time the job was abandoned. A retry that starts while a zombie
+#: runs competes with it for the device and is *more* likely to time out too —
+#: the cascade #1190 described — so new pool jobs drain-wait on these before
+#: submitting.
+_ABANDONED_DRAINS: dict = {}
+_ABANDONED_DRAINS_LOCK = threading.Lock()
+
+#: How long a new job waits for abandoned workers to drain before refusing
+#: with a retryable busy error instead of competing with them. Long enough
+#: for a cooperatively-cancelled job (#2287) to stop at its next chunk.
+ABANDONED_DRAIN_GRACE_S = 10.0
+ABANDONED_DRAIN_RETRY_AFTER_S = 30.0
+
+#: How long an abandoned (zombie) worker may keep the drain gate up before the
+#: hold auto-clears, exactly like a manual Flush caches: the gate is dropped
+#: and the GPU pool is rebuilt. A zombie has already overrun its compute
+#: budget, so a hold that lasts forever only punishes the queue — the
+#: automatic VRAM relief has long since freed every model the zombie does not
+#: lease, and the thread itself cannot be killed (Python has no thread kill;
+#: only the subprocess sidecar engines can be). Bounded, not immediate: long
+#: enough that a healthy-but-slow zombie is never mistaken for a wedged one,
+#: which is why it is a multiple of the largest automatic budget, not a fixed
+#: small value. 0 restores the old hold-forever behaviour.
+ABANDONED_HOLD_CAP_S = float(
+    os.environ.get("OMNIVOICE_ABANDONED_HOLD_CAP_S", "3600.0"))
+
+#: How long after a job is abandoned we wait before automatically relieving
+#: VRAM pressure. The zombie keeps the device until it finishes on its own,
+#: and the most common reason it is slow at all is that a resident model and
+#: the job contended for memory — the documented durable fix is "Flush caches
+#: / Unload the resident model" by hand. We do the safe half of that flush
+#: automatically instead: after this delay, every resident runtime the zombie
+#: does NOT hold a lease on is unloaded and the CUDA caching allocator is
+#: freed. Runtimes leased by active work (the zombie itself) decline to
+#: unload, so this can only release bystanders competing for VRAM.
+ABANDONED_AUTO_RELIEF_DELAY_S = 10.0
+
+#: The one-shot relief coroutine scheduled per abandon episode. Module-level
+#: so tests can cancel it before the loop closes.
+_auto_relief_task: "asyncio.Task | None" = None
+
+
+def _register_abandoned_drain(fut) -> None:
+    """Track a job abandoned while its worker thread is still running."""
+    def _release(done):
+        with _ABANDONED_DRAINS_LOCK:
+            _ABANDONED_DRAINS.pop(done, None)
+
+    with _ABANDONED_DRAINS_LOCK:
+        if fut.done():
+            return
+        _ABANDONED_DRAINS[fut] = time.monotonic()
+    fut.add_done_callback(_release)
+
+
+def _pending_abandoned_drains() -> set:
+    with _ABANDONED_DRAINS_LOCK:
+        return {f for f in _ABANDONED_DRAINS if not f.done()}
+
+
+def _schedule_abandoned_relief() -> None:
+    """After a job is abandoned mid-execution, automatically run the safe
+    half of the documented durable fix (unload bystander resident models +
+    free the CUDA allocator) once, so the zombie is no longer VRAM-starved
+    and finishes sooner. Guarded to one relief per abandon episode."""
+    global _auto_relief_task
+    if ABANDONED_AUTO_RELIEF_DELAY_S <= 0:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return  # no loop (offline call sites) — nothing to schedule on
+    if _auto_relief_task is not None and not _auto_relief_task.done():
+        _auto_relief_task.cancel()
+    _auto_relief_task = loop.create_task(_auto_relief_after_delay())
+
+
+async def _auto_relief_after_delay() -> None:
+    try:
+        await asyncio.sleep(ABANDONED_AUTO_RELIEF_DELAY_S)
+    except asyncio.CancelledError:
+        raise
+    if not _pending_abandoned_drains():
+        return  # the zombie finished on its own — nothing is starved
+    try:
+        from services.model_lifecycle import unload_all as _lifecycle_unload_all
+    except Exception:  # noqa: BLE001 — relief must never break the waiter
+        logger.exception("abandoned-job VRAM relief could not load lifecycle")
+        return
+    try:
+        await _lifecycle_unload_all()
+        logger.warning(
+            "%d abandoned worker(s) still hold the device; released every "
+            "resident model not leased by active work to relieve VRAM "
+            "pressure (the automatic half of Flush caches / Unload).",
+            len(_pending_abandoned_drains()),
+        )
+    except Exception:  # noqa: BLE001 — relief must never break the waiter
+        logger.exception("abandoned-job VRAM relief failed")
+    gc.collect(generation=2)
+    gc.collect(generation=1)
+    gc.collect(generation=0)
+    free_vram()
+
+
+def abandoned_jobs_draining() -> int:
+    """How many abandoned worker threads are still running on the device."""
+    return len(_pending_abandoned_drains())
+
+
+async def _unload_after_wedge(what: str) -> None:
+    """A wedge-capped job is SKIPPED: reclaim its VRAM/RAM now, not in 10s.
+
+    The abandoned path delays its relief 10s because a zombie may yet be
+    healthy-but-slow. A job past the wedge cap has had its chance — run the
+    full documented durable fix immediately: every resident model not leased
+    by active work is unloaded, every sidecar engine process is terminated
+    (its VRAM dies with the process; the cancellation already signalled makes
+    the next recv kill it too), and the allocator cache is freed.
+    Never raises — a failed relief must not mask the skip notice.
+    """
+    try:
+        from services.model_lifecycle import unload_all as _lifecycle_unload_all
+
+        await _lifecycle_unload_all()
+        logger.warning(
+            "%s passed the wedge cap — resident models not leased by active "
+            "work were unloaded from VRAM and RAM.", _log_safe(what),
+        )
+    except Exception:  # noqa: BLE001 — relief must never break the skip notice
+        logger.exception("wedge-cap relief could not unload resident models")
+    try:
+        from services.subprocess_backend import unload_all_sidecars
+
+        killed = unload_all_sidecars()
+        if killed:
+            logger.warning(
+                "%s passed the wedge cap — %d sidecar engine process(es) "
+                "terminated to free their VRAM.", _log_safe(what), killed,
+            )
+    except Exception:  # noqa: BLE001
+        logger.exception("wedge-cap relief could not terminate sidecar engines")
+    gc.collect(generation=2)
+    gc.collect(generation=1)
+    gc.collect(generation=0)
+    free_vram()
+
+
+def cleanup_after_job() -> None:
+    """Reclaim the memory footprint of one finished GPU-pool task.
+
+    Python drops the job's tensors when its frame exits, but the accelerators
+    keep the freed blocks in their caching allocator and gc cycles survive the
+    frame. ``free_vram()`` does both halves — a gc pass (RAM) and
+    ``empty_cache`` (VRAM) — so the next task starts lean instead of
+    accumulating across jobs. Resident models are deliberately NOT unloaded:
+    they are not task-related, and evicting them per job would thrash.
+    Best-effort; never raises. OMNIVOICE_POST_JOB_CLEANUP=0 disables.
+    """
+    if os.environ.get("OMNIVOICE_POST_JOB_CLEANUP", "1") == "0":
+        return
+    try:
+        free_vram()
+    except Exception:  # noqa: BLE001 — cleanup must never fail the result
+        logger.debug("post-job cleanup failed", exc_info=True)
+
+
+#: Temp paths registered by the CURRENT pool job's worker function.
+#: A ContextVar so concurrent jobs on a multi-worker pool each see only their
+#: own registrations; set fresh in ``_job`` and cleared in its finalizer.
+_CURRENT_JOB_TEMPS: "contextvars.ContextVar[set | None]" = (
+    contextvars.ContextVar("_omnivoice_job_temps", default=None))
+
+
+def register_job_temp(path) -> None:
+    """Register a per-task temp file/dir created INSIDE a GPU-pool job.
+
+    Registered paths are removed when the job's worker function returns —
+    success, exception, or abandonment — so a task's temp data cannot outlive
+    the task even when an error path skips its own finally. Deliberately a
+    no-op outside a pool job: request-scoped temps have their own leases.
+    """
+    paths = _CURRENT_JOB_TEMPS.get()
+    if paths is None:
+        logger.debug("register_job_temp outside a pool job; ignoring %s", path)
+        return
+    paths.add(os.fspath(path))
+
+
+def _cleanup_job_temps(paths: set) -> None:
+    """Remove the temp paths one finished job registered (files and dirs)."""
+    if not paths:
+        return
+    from core.file_cleanup import cleanup_temp_files, safe_rmtree
+
+    for p in paths:
+        try:
+            if os.path.isdir(p):
+                safe_rmtree(p, log_errors=False)
+            else:
+                cleanup_temp_files(p)
+        except Exception:  # noqa: BLE001 — a blocked temp must not fail the job
+            logger.debug("post-job temp cleanup skipped %s", p, exc_info=True)
+    logger.info("Post-job cleanup removed %d registered task temp path(s).",
+                len(paths))
+
+
+def _reset_gpu_pool_best_effort() -> None:
+    """Rebuild the GPU pool so the next job starts fresh (flush semantics)."""
+    _reset = getattr(_get_gpu_pool(), "reset", None)
+    if callable(_reset):
+        try:
+            _reset()
+        except Exception:  # noqa: BLE001 — a reset must never fail the caller
+            logger.exception("GPU pool reset during flush failed")
+
+
+def force_clear_abandoned_jobs() -> int:
+    """Explicit user action ("Flush caches / Unload the resident model"):
+    drop the abandoned-drain gate and rebuild the GPU pool.
+
+    Python cannot kill a zombie worker thread, so the drain gate normally
+    holds retries until the zombie finishes — the documented fallback used
+    to be a full backend restart (#730/#1190). A user-triggered flush is
+    an equally strong statement: the user has just released device memory
+    and asked for it back, so clearing the gate and resetting the pool
+    gives the retry a fresh pool without a restart. Returns how many
+    abandoned jobs were still registered.
+    """
+    with _ABANDONED_DRAINS_LOCK:
+        cleared = len(_ABANDONED_DRAINS)
+        _ABANDONED_DRAINS.clear()
+    if cleared:
+        logger.warning(
+            "Flush cleared %d abandoned job(s) from the drain gate; the GPU "
+            "pool is reset so the next job starts fresh.", cleared,
+        )
+        _reset_gpu_pool_best_effort()
+    return cleared
+
+
+def _expire_stale_abandoned_drains() -> int:
+    """Auto-clear the abandoned hold for zombies past ABANDONED_HOLD_CAP_S.
+
+    The user-facing fallback for a hold that never lifts was a manual Flush
+    caches — but a hold nobody remembers is just a stuck queue. A zombie has
+    already overrun its compute budget; after the cap the hold is dropped and
+    the pool rebuilt with the same semantics as the manual flush, so a retry
+    proceeds instead of looping on the retryable busy notice forever.
+    Returns how many stale entries were cleared.
+    """
+    if ABANDONED_HOLD_CAP_S <= 0:
+        return 0
+    now = time.monotonic()
+    stale = 0
+    with _ABANDONED_DRAINS_LOCK:
+        for fut, abandoned_at in list(_ABANDONED_DRAINS.items()):
+            if fut.done():
+                # The done callback races us; drop finished entries on sight.
+                _ABANDONED_DRAINS.pop(fut, None)
+            elif now - abandoned_at >= ABANDONED_HOLD_CAP_S:
+                _ABANDONED_DRAINS.pop(fut, None)
+                stale += 1
+    if not stale:
+        return 0
+    logger.warning(
+        "%d abandoned job(s) held the drain gate past the %.0fs cap; the "
+        "hold is cleared and the GPU pool reset (the automatic equivalent "
+        "of Flush caches). Their worker threads keep running detached until "
+        "they finish or are killed by their own sidecar watchdog.",
+        stale, ABANDONED_HOLD_CAP_S,
+    )
+    _reset_gpu_pool_best_effort()
+    return stale
+
+
+async def _await_abandoned_drain(what: str) -> None:
+    """Hold a new GPU-pool job until abandoned workers have drained.
+
+    The retry-competition class (#730/#1190/#2287): a zombie thread keeps the
+    device until it finishes, so starting a fresh job right away makes both
+    slower and likelier to time out. Wait a bounded grace — long enough for a
+    cooperatively-cancelled chapter to stop at its next chunk boundary — then
+    refuse with a retryable busy error if a zombie is STILL running. Nothing
+    was started, so the refusal costs nothing, unlike a doomed retry.
+    """
+    # A zombie past ABANDONED_HOLD_CAP_S is presumed wedged: drop the hold
+    # (pool rebuilt, flush semantics) rather than refuse retries forever.
+    _expire_stale_abandoned_drains()
+    pending = _pending_abandoned_drains()
+    if not pending:
+        return
+    logger.warning(
+        "%s waits up to %.0fs for %d abandoned worker(s) still holding the "
+        "device to drain.", _log_safe(what), ABANDONED_DRAIN_GRACE_S, len(pending),
+    )
+    _deadline = time.monotonic() + ABANDONED_DRAIN_GRACE_S
+    while True:
+        if not _pending_abandoned_drains():
+            return
+        if time.monotonic() >= _deadline:
+            break
+        await asyncio.sleep(0.05)
+    _expire_stale_abandoned_drains()
+    if not _pending_abandoned_drains():
+        return
+    self_clear = (
+        ""
+        if ABANDONED_HOLD_CAP_S <= 0
+        else f" The hold also clears by itself after {int(ABANDONED_HOLD_CAP_S / 60)} "
+        "minutes if the abandoned job never finishes."
+    )
+    raise GpuPoolBusyError(
+        f"{what} was not accepted: an earlier job was abandoned (it exceeded "
+        "its compute budget or its caller went away) and its worker thread "
+        "is still running on the device. Starting now would make the two "
+        "jobs compete, which is how one slow job cascaded into a whole "
+        "failed batch. Nothing was started, so retry as-is once the "
+        "abandoned job finishes — the backend also releases unrelated "
+        "resident models automatically to relieve VRAM pressure — or Flush "
+        "caches / Unload the resident model (top toolbar or Model "
+        "Catalogue) to clear the hold without restarting the backend."
+        + self_clear,
+        retry_after=ABANDONED_DRAIN_RETRY_AFTER_S,
+    )
+
+
 def _swallow_abandoned(fut) -> None:
     """Consume the result of a future we stopped awaiting, so an abandoned
     wedged job can't emit "Future exception was never retrieved" noise."""
@@ -780,9 +989,9 @@ async def run_on_gpu_pool_guarded(fn, *, what: str = "GPU job",
       job sits in the pool queue. Exceeding it raises :class:`GpuPoolBusyError`
       — the job is cancelled out of the queue before it ever runs, so no
       compute is wasted and the caller can retry verbatim.
-    * ``timeout`` (``GPU_JOB_TIMEOUT_S`` by default) starts only when a worker
-      actually picks the job up. Exceeding *that* is a genuinely wedged/too-slow
-      job → :class:`GpuJobTimeoutError` + pool ``reset()``.
+    * ``timeout`` (``JOB_WEDGE_CAP_S`` by default) starts only when a worker
+      actually picks the job up. Exceeding *that* is a genuinely wedged job →
+      :class:`GpuJobTimeoutError` + pool ``reset()``.
 
     Previously both were one clock started at submit: ``run_in_executor``
     returns immediately, so a job queued behind a busy 1-worker pool burned its
@@ -811,8 +1020,12 @@ async def run_on_gpu_pool_guarded(fn, *, what: str = "GPU job",
     ex = executor if executor is not None else _get_gpu_pool()
     # Resolved at CALL time, not def time, so monkeypatching/reloading the
     # module constant reaches every call site (the old default bound at def).
-    timeout = GPU_JOB_TIMEOUT_S if timeout is None else float(timeout)
+    timeout = JOB_WEDGE_CAP_S if timeout is None else float(timeout)
     queue_timeout = GPU_QUEUE_TIMEOUT_S if queue_timeout is None else float(queue_timeout)
+
+    # Retry-drain gate (#730/#1190): never start a new job while an abandoned
+    # worker thread is still holding the device.
+    await _await_abandoned_drain(what)
 
     started = asyncio.Event()
     _inner = contain_system_exit(fn, what)
@@ -848,10 +1061,19 @@ async def run_on_gpu_pool_guarded(fn, *, what: str = "GPU job",
             loop.call_soon_threadsafe(started.set)
         except RuntimeError:
             pass  # loop already closed (caller vanished) — still run the job
+        job_temps: set = set()
+        _temps_token = _CURRENT_JOB_TEMPS.set(job_temps)
         try:
             with cancellation.activate():
                 return _inner()
         finally:
+            _CURRENT_JOB_TEMPS.reset(_temps_token)
+            # The task's own temp files/dirs go with the task, whatever its
+            # outcome (#req: post-task disk cleanup of intermediates).
+            try:
+                _cleanup_job_temps(job_temps)
+            except Exception:  # noqa: BLE001 — never mask the job's result
+                logger.exception("post-job temp cleanup failed")
             # Idents are reused by the OS; a stale heartbeat under this ident
             # must not vouch for some future job on the same thread.
             _MODEL_LOAD_ACTIVITY.pop(threading.get_ident(), None)
@@ -874,6 +1096,13 @@ async def run_on_gpu_pool_guarded(fn, *, what: str = "GPU job",
             _abandon_state["requested"] = True
             finished = _abandon_state["finished"]
         fut.cancel()
+        if not cancelled_before_start and not finished:
+            # A worker thread we cannot kill is still running: track it so new
+            # jobs drain-wait instead of competing with it (#730/#1190), and
+            # schedule the one-shot VRAM relief so bystander resident models
+            # stop competing with the zombie for memory (#2287).
+            _register_abandoned_drain(concurrent_fut)
+            _schedule_abandoned_relief()
         if cancelled_before_start or finished:
             _fire_abandon_callback()
 
@@ -932,16 +1161,38 @@ async def run_on_gpu_pool_guarded(fn, *, what: str = "GPU job",
     _hard_deadline = _soft_deadline + max(
         MODEL_LOAD_EXTRA_TIMEOUT_S, PROGRESS_EXTENSION_BUDGETS * timeout,
     )
+    # Absolute wall-clock cap on one task (#req): heartbeats extend the soft
+    # deadline, but a task that has been EXECUTING for JOB_WEDGE_CAP_S is
+    # wedged no matter how alive it looks. Resolved at call time so tests and
+    # env overrides reach it like the other clocks.
+    _wedge_cap = JOB_WEDGE_CAP_S
+    _wedge_deadline = (_t0 + _wedge_cap) if _wedge_cap > 0 else None
     _extended = False
 
     class _ExecutionDeadlineExceeded(Exception):
         """Internal deadline, distinct from a worker's own TimeoutError."""
 
+    class _JobWedgeCapExceeded(Exception):
+        """The hard wedge cap: one task executed past JOB_WEDGE_CAP_S."""
+
+    async def _finish_job(f):
+        """Deliver the result and reclaim the task's memory footprint."""
+        result = await f
+        cleanup_after_job()
+        return result
+
     try:
         while True:
             _now = time.monotonic()
+            if (_wedge_deadline is not None
+                    and _now >= _wedge_deadline
+                    and not concurrent_fut.done()):
+                raise _JobWedgeCapExceeded()
             if _now < _soft_deadline:
                 _slice = min(_soft_deadline - _now, 5.0)
+                if _wedge_deadline is not None:
+                    # Never sleep past the wedge cap (± one small slice).
+                    _slice = min(_slice, max(0.05, _wedge_deadline - _now))
             else:
                 # Soft budget exhausted. Keep waiting ONLY on the strength of a
                 # fresh heartbeat from this job's worker thread — a model-load
@@ -957,7 +1208,7 @@ async def run_on_gpu_pool_guarded(fn, *, what: str = "GPU job",
                     # receives its result. Prefer completed work over a timeout
                     # snapshot taken just before that completion.
                     if concurrent_fut.done():
-                        return await fut
+                        return await _finish_job(fut)
                     raise _ExecutionDeadlineExceeded()
                 if not _extended:
                     _extended = True
@@ -973,11 +1224,12 @@ async def run_on_gpu_pool_guarded(fn, *, what: str = "GPU job",
                 _slice = max(0.05, min(
                     (_last + _grace) - _now,
                     _hard_deadline - _now,
+                    _wedge_deadline - _now if _wedge_deadline is not None else 5.0,
                     5.0,
                 ))
             _done, _ = await asyncio.wait({fut}, timeout=_slice)
             if _done:
-                return fut.result()
+                return await _finish_job(fut)
     except asyncio.CancelledError:
         # Caller went away mid-execution. The old wait_for cancelled the
         # wrapper itself; asyncio.wait does not, so do both halves here or the
@@ -985,6 +1237,42 @@ async def run_on_gpu_pool_guarded(fn, *, what: str = "GPU job",
         _abandon()
         fut.add_done_callback(_swallow_abandoned)
         raise
+    except _JobWedgeCapExceeded as wedge_exc:
+        # The task is SKIPPED: signal cancellation (sidecar watchdogs kill
+        # their engines; chunked renders stop at the next chunk), reclaim the
+        # task's VRAM/RAM immediately, and report a retryable skip notice.
+        # This is the stronger sibling of _ExecutionDeadlineExceeded: a
+        # heartbeat-feeding task can outrun the soft deadline forever, but not
+        # this clock.
+        _abandon()
+        fut.add_done_callback(_swallow_abandoned)
+        await _unload_after_wedge(what)
+        # Capture the stacks BEFORE reset(): same reasoning as the soft-deadline
+        # path below — after reset() the wedged thread is indistinguishable.
+        stacks = log_gpu_pool_worker_stacks(what, _wedge_cap, executor=ex)
+        logger.error(
+            "%s exceeded the %.0fs hard wedge cap of EXECUTION time — the "
+            "task is treated as wedged and SKIPPED: cancellation signalled, "
+            "sidecar engines terminated, model data unloaded from VRAM and "
+            "RAM. Finished work is cached; a retry starts from there. "
+            "Wedged worker stack: %s",
+            _log_safe(what), _wedge_cap, stacks,
+        )
+        _reset = getattr(ex, "reset", None)
+        if callable(_reset):
+            try:
+                _reset()
+            except Exception:
+                logger.exception("GPU pool reset after %s wedge cap failed",
+                                 _log_safe(what))
+        raise GpuJobTimeoutError(
+            f"{what} ran for more than {_wedge_cap:.0f}s of actual compute "
+            f"time — past the hard wedge cap it is treated as wedged and "
+            f"SKIPPED, and its model data was unloaded from VRAM and RAM. "
+            f"Finished work is cached and a retry starts from there; shorten "
+            f"the text, use a lighter engine, or raise "
+            f"OMNIVOICE_JOB_WEDGE_CAP_S to allow longer single jobs.",
+        ) from wedge_exc
     except _ExecutionDeadlineExceeded as timeout_exc:
         # Parity with the old wait_for semantics: cancel the asyncio wrapper;
         # the worker thread keeps going regardless. Consume whatever it
@@ -1197,11 +1485,12 @@ def _timeout_guidance(
 
     Honesty fix (#1190/#1202): this used to promise "Capacity was restored
     automatically". It was not. Python cannot kill the abandoned worker
-    thread — it runs to completion still holding its VRAM, so an immediate
-    retry contends with the zombie and is *more* likely to fail, which is
-    exactly how one slow chunk cascaded into a whole failed batch. The message
-    now says what actually happens and gives both interactive and scripted
-    callers something to do about it.
+    thread — it runs to completion still holding its VRAM. A retry used to
+    start immediately and contend with the zombie, which is exactly how one
+    slow chunk cascaded into a whole failed batch; the pool guard now holds a
+    retry until the zombie drains and refuses it with a retryable busy notice
+    while it is still running, so the message only has to say what happens
+    and give both interactive and scripted callers something to do about it.
     """
     family = "cuda"  # conservative default: GPU wording if the probe fails
     device_name, vram_gb = "", 0.0
@@ -1229,20 +1518,23 @@ def _timeout_guidance(
         )
     common = (
         f"{what} ran for more than {timeout:.0f}s of actual compute time and "
-        "was abandoned — the backend is running, but this job was too heavy "
-        "for the available compute. The abandoned job cannot be killed: it "
+        "was abandoned — the backend is running, but this job ran past the "
+        "hard cap VoiceStudio keeps only to catch a job that never finishes "
+        "(there is no compute-time budget: a slow render is allowed to take "
+        "as long as it needs). The abandoned job cannot be killed: it "
         "keeps running and keeps holding the device until it finishes on its "
-        "own, so an immediate retry competes with it. Wait for the current "
-        "job to drain (or restart the backend) before retrying; "
+        "own. A retry is held back until then — a short grace, then a safe "
+        "\"retry later\" busy notice instead of a competing job; if it never "
+        "finishes, Flush caches / Unload the resident model (top toolbar or "
+        "Model Catalogue) clears the hold without a restart. "
     )
     if family == "cpu":
         return common + (
             "this machine renders on CPU, where long generations are "
-            "compute-bound. For a durable fix try shorter text or a lighter "
-            "engine (OmniVoice GGUF and Supertonic-3 are CPU-tuned). If you "
-            "expect very long single generations, raise \"CPU budget\" "
-            "(the compute-time budget) in Settings → Performance & Device "
-            "and restart the backend."
+            "compute-bound. Treat the job as stuck rather than merely slow: "
+            "try shorter text or a lighter engine (OmniVoice GGUF and "
+            "Supertonic-3 are CPU-tuned), and report the backend log if it "
+            "recurs."
         )
     # #1226/#1222: two users on 4 GB cards were told, generically, that the GPU
     # "is VRAM-starved" — true, but it read as a transient contention problem
@@ -1260,23 +1552,17 @@ def _timeout_guidance(
         return common + (
             f"{device_name or 'this GPU'} has {vram_gb:.1f} GB of VRAM and "
             f"this engine wants about {min_vram_gb:.0f} GB — generations here "
-            f"are slow enough to hit the limit even with nothing else loaded. "
-            f"The durable fix is a lighter engine (OmniVoice GGUF and "
-            f"Supertonic-3 are tuned for small/no GPU) or shorter text; "
-            f"Flush caches / Unload the resident model (top toolbar or "
-            f"Model Catalogue) frees what little headroom there is. (Raise "
-            f"the compute-time budget in Settings → Performance & Device if "
-            f"you'd rather let long "
-            f"generations run.)"
+            f"are slow enough to wedge. The durable fix is a lighter engine "
+            f"(OmniVoice GGUF and Supertonic-3 are tuned for small/no GPU) or "
+            f"shorter text; Flush caches / Unload the resident model (top "
+            f"toolbar or Model Catalogue) frees what little headroom there is."
         )
     return common + (
         "most often the GPU is VRAM-starved (a resident model and this job "
         "contend for memory). For a durable fix, Flush caches / Unload the "
         "resident model (top toolbar or Model Catalogue) before retrying, "
         "try shorter text, a lighter engine, or set the engine to CPU in "
-        "Model Catalogue. (Raise the compute-time budget in "
-        "Settings → Performance & Device for very "
-        "long single generations.)"
+        "Model Catalogue."
     )
 
 
@@ -4508,50 +4794,17 @@ def unload_diarization_pipeline() -> bool:
     return True
 
 
-def _local_route_is_cpu(engine_id: "str | None" = None) -> bool:
-    """Does a local /generate for this engine (default: the active one) end up
-    computing on the CPU? True for a CPU host AND for an accelerated host whose
-    engine is CPU-only or falls back to CPU — the same routing decision the
-    generate dispatch budgets from. A failed lookup falls back to the host
-    family, which is what an engine-less budget uses."""
-    from core.device_caps import detect_host_caps
-
-    caps = detect_host_caps()
-    try:
-        from services.engine_routing import runtime_compute_profile
-        from services.tts_backend import active_backend_id, get_backend_class
-
-        cls = get_backend_class(engine_id or active_backend_id())
-        return runtime_compute_profile(cls, caps)["effective_device"] == "cpu"
-    except Exception:  # noqa: BLE001 — routing lookup is advisory
-        return caps.family == "cpu"
-
-
 def generate_budget_s(engine_id: "str | None" = None) -> dict[str, float]:
-    """The active /generate budgets, including operator overrides.
+    """The bounds a /generate request actually runs under.
 
     The client backstop (electron/src/shared/utils/generateBudget.ts) takes the
-    larger of these and its built-in defaults, so raising a timeout through the
-    environment never makes the UI give up on a job that is still running.
-
-    ``cpuAutoCeiling`` is the most the AUTOMATIC CPU budget can grant any text
-    (#2609). The client cannot see the normalized text the backend budgets, so
-    when the effective local route for this engine computes on the CPU and the
-    budget is the default one, it waits for this ceiling instead of guessing
-    from the typed length. 0 for GPU-routed jobs and explicit budgets, so the
-    GPU backstop does not grow.
+    larger of these and its built-in defaults so the UI never gives up on a job
+    the backend still considers valid. Since the compute-time budget was removed
+    (owner decision, 2026-12-15) the only execution bound is the 24 h wedge cap.
     """
-    ceiling = 0.0
-    try:
-        universal, cpu_explicit = _explicit_budget_flags()
-        if not cpu_explicit and not universal and _local_route_is_cpu(engine_id):
-            ceiling = automatic_cpu_ceiling_s(CPU_JOB_TIMEOUT_S)
-    except Exception:  # noqa: BLE001 — a failed probe just omits the hint
-        pass
     return {
         "modelLoad": _model_load_timeout(),
         "queueWait": GPU_QUEUE_TIMEOUT_S,
-        "executionBase": max(GPU_JOB_TIMEOUT_S, CPU_JOB_TIMEOUT_S),
+        "executionBase": JOB_WEDGE_CAP_S,
         "progressExtensionCap": progress_extension_cap_s(),
-        "cpuAutoCeiling": ceiling,
     }

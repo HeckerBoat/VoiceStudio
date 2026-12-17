@@ -76,7 +76,7 @@ master key.
 docker pull ghcr.io/debpalash/voicestudio:stable
 
 docker run -d --name omnivoice \
-  -p 127.0.0.1:3900:3900 \
+  -p 127.0.0.1:5023:5023 \
   -e OMNIVOICE_API_KEY="$OMNIVOICE_API_KEY" \
   -v omnivoice-data:/app/omnivoice_data \
   ghcr.io/debpalash/voicestudio:stable
@@ -88,14 +88,14 @@ docker run -d --name omnivoice \
 > Tag semantics (`:latest` = rolling main preview, `:stable`/`:X.Y.Z` =
 > releases) are the same on both registries.
 
-Open [http://localhost:3900](http://localhost:3900). The first run downloads
+Open [http://localhost:5023](http://localhost:5023). The first run downloads
 ~2.4 GB of model weights — follow `docker logs -f omnivoice` to watch.
 
 ## Pull and run (NVIDIA GPU)
 
 ```bash
 docker run -d --name omnivoice --gpus all \
-  -p 127.0.0.1:3900:3900 \
+  -p 127.0.0.1:5023:5023 \
   -e OMNIVOICE_API_KEY="$OMNIVOICE_API_KEY" \
   -v omnivoice-data:/app/omnivoice_data \
   ghcr.io/debpalash/voicestudio:stable
@@ -115,7 +115,7 @@ as plain device nodes (no container toolkit needed):
 ```bash
 docker run -d --name omnivoice \
   --device /dev/kfd --device /dev/dri \
-  -p 127.0.0.1:3900:3900 \
+  -p 127.0.0.1:5023:5023 \
   -e OMNIVOICE_API_KEY="$OMNIVOICE_API_KEY" \
   -v omnivoice-data:/app/omnivoice_data \
   ghcr.io/debpalash/voicestudio:stable-rocm
@@ -138,7 +138,7 @@ docker run -d --name omnivoice \
   --cap-add SYS_PTRACE \
   --security-opt seccomp=unconfined \
   --ipc=host --shm-size 8G \
-  -p 127.0.0.1:3900:3900 \
+  -p 127.0.0.1:5023:5023 \
   -e OMNIVOICE_API_KEY="$OMNIVOICE_API_KEY" \
   -v omnivoice-data:/app/omnivoice_data \
   ghcr.io/debpalash/voicestudio:stable-rocm
@@ -187,7 +187,7 @@ The same flags work with **Podman** (`podman run --device /dev/kfd
 Image=ghcr.io/debpalash/voicestudio:stable-rocm
 AddDevice=/dev/kfd
 AddDevice=/dev/dri
-PublishPort=127.0.0.1:3900:3900
+PublishPort=127.0.0.1:5023:5023
 Volume=omnivoice-data:/app/omnivoice_data
 Environment=OMNIVOICE_API_KEY=replace-with-a-long-random-key
 ```
@@ -304,7 +304,7 @@ docker compose -f deploy/docker-compose.yml --profile rocm up -d
 > The [architecture limits](#architecture) still apply: this is emulated CPU
 > inference, not native ARM64 support.
 
-The `docker-compose.yml` shipped in `deploy/` defaults to `127.0.0.1:3900`
+The `docker-compose.yml` shipped in `deploy/` defaults to `127.0.0.1:5023`
 on the host. The backend inside the container binds to `0.0.0.0` so the
 host port mapping can forward — the host-side `127.0.0.1` binding is what
 enforces loopback-only.
@@ -321,11 +321,11 @@ opening the UI from a laptop), change the host port mapping:
 services:
   omnivoice:
     ports:
-      - "0.0.0.0:3900:3900"   # ← was 127.0.0.1:3900:3900
+      - "0.0.0.0:5023:5023"   # ← was 127.0.0.1:5023:5023
 ```
 
 The VoiceStudio frontend defaults to the **same origin** the page was served
-from, so opening the UI from `http://<lan-ip>:3900` Just Works for both the
+from, so opening the UI from `http://<lan-ip>:5023` Just Works for both the
 page load *and* the API/media requests it makes afterwards.
 
 If you front the app with a **reverse proxy** and the API and UI land on
@@ -338,7 +338,7 @@ prebuilt image via `docker run -e` (the older `VITE_OMNIVOICE_API` is inlined at
 docker run -e OMNIVOICE_API_KEY="$OMNIVOICE_API_KEY" \
   -e OMNIVOICE_PUBLIC_API_BASE=https://api.your-host.example \
   -e OMNIVOICE_ALLOWED_ORIGINS=https://ui.your-host.example \
-  -p 0.0.0.0:3900:3900 \
+  -p 0.0.0.0:5023:5023 \
   ghcr.io/debpalash/voicestudio:stable
 ```
 

@@ -166,6 +166,27 @@ def _iter_chunks(audio: torch.Tensor, sample_rate: int):
         yield audio[..., start:end]
 
 
+def _note_chunk_done() -> None:
+    """Tell the GPU-pool guard this watermark pass is still alive.
+
+    A whole audiobook chapter renders as ONE guarded pool job whose final
+    stage is this embed. AudioSeal is CPU-bound and chunked, so a long
+    chapter spends minutes here AFTER the last synthesis chunk reported
+    progress; the guard then saw a silent job, hit
+    ``GENERATE_PROGRESS_GRACE_S`` and abandoned perfectly healthy audio that
+    had already finished synthesizing (#1338/#1391 class, audiobook case).
+    One beat per bounded chunk keeps the extension running while the work
+    actually continues. Never raises — a liveness signal must not break
+    marking, which is itself best-effort.
+    """
+    try:
+        from services.model_manager import report_generate_progress
+
+        report_generate_progress()
+    except Exception:  # noqa: BLE001 — the guard may be absent (watermark pool)
+        pass
+
+
 def _check_available() -> bool:
     """Check if AudioSeal is installed and importable."""
     global _audioseal_available
@@ -496,14 +517,12 @@ def embed_watermark(
 
         # AudioSeal 0.2 ignores sample_rate: normalize each bounded chunk
         # explicitly, then add only the resampled watermark to the source.
+        marked_chunks: list = []
         with _eager_audioseal():
-            watermarked = torch.cat(
-                [
-                    _embed_chunk(generator, seg, sample_rate, msg)
-                    for seg in _iter_chunks(audio, sample_rate)
-                ],
-                dim=-1,
-            )
+            for seg in _iter_chunks(audio, sample_rate):
+                marked_chunks.append(_embed_chunk(generator, seg, sample_rate, msg))
+                _note_chunk_done()
+            watermarked = torch.cat(marked_chunks, dim=-1)
 
         # Restore original shape
         if len(original_shape) == 2:

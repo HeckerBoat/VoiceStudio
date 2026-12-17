@@ -124,7 +124,7 @@ try {
             getStatus: async () => ({
               stage: 'starting',
               baseUrl: '',
-              port: 3900,
+              port: 5023,
               managed: true,
               remote: false,
               elapsedMs: 4_000,

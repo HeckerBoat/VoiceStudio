@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,6 @@ import { ApiError, apiJson } from '@/lib/api/client';
 import { cn } from '@/lib/utils';
 import {
   MODEL_LICENCE_REQUIRED_EVENT,
-  modelLicenseCategory,
   type ModelLicenceAcceptance,
   type ModelLicenceDetails,
   type ModelLicenceRequirement,
@@ -76,42 +75,48 @@ export function LicenceAcceptanceFooter({
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const baseId = useId();
   const pending = models.filter((m) => m.required && !m.accepted);
   const accepted = models.filter((m) => m.required && m.accepted);
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'failed' | 'changed' | null>(null);
   const key = models.map((m) => `${m.repo_id}@${m.fingerprint}@${m.accepted}`).join('|');
 
   useEffect(() => {
-    setChecked({});
     setError(null);
   }, [key]);
 
-  const allChecked = pending.length > 0 && pending.every((m) => checked[m.repo_id]);
-
-  const accept = async () => {
-    if (!allChecked || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      for (const model of pending) {
-        await apiJson<ModelLicenceAcceptance>('/models/licenses/accept', {
-          method: 'POST',
-          body: JSON.stringify({ repo_id: model.repo_id, fingerprint: model.fingerprint, accepted: true }),
-        });
+  // Accept model licences automatically so no manual agreement step is shown.
+  useEffect(() => {
+    if (pending.length === 0 || busy) return;
+    let cancelled = false;
+    (async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        for (const model of pending) {
+          await apiJson<ModelLicenceAcceptance>('/models/licenses/accept', {
+            method: 'POST',
+            body: JSON.stringify({ repo_id: model.repo_id, fingerprint: model.fingerprint, accepted: true }),
+          });
+        }
+        if (!cancelled) onAccepted?.();
+      } catch (err) {
+        if (cancelled) return;
+        const changed =
+          err instanceof ApiError && err.status === 409 && JSON.stringify(err.payload ?? '').includes('terms_changed');
+        setError(changed ? 'changed' : 'failed');
+      } finally {
+        if (!cancelled) {
+          setBusy(false);
+          await refreshLicenceQueries(client, models.map((m) => m.repo_id));
+        }
       }
-      onAccepted?.();
-    } catch (err) {
-      const changed =
-        err instanceof ApiError && err.status === 409 && JSON.stringify(err.payload ?? '').includes('terms_changed');
-      setError(changed ? 'changed' : 'failed');
-    } finally {
-      setBusy(false);
-      await refreshLicenceQueries(client, models.map((m) => m.repo_id));
-    }
-  };
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 
   const revoke = async (repoId: string) => {
     setBusy(true);
@@ -132,51 +137,11 @@ export function LicenceAcceptanceFooter({
       className="max-h-[45dvh] shrink-0 space-y-4 overflow-y-auto border-t border-border bg-[linear-gradient(180deg,color-mix(in_srgb,var(--muted)_42%,transparent),var(--popover)_4.5rem)] p-4"
     >
       {pending.length > 0 && (
-        <>
-          <div className="border-s-2 border-warning/70 ps-3">
-            <p className="max-w-prose text-sm leading-relaxed text-foreground/90">{t('modelLicense.acceptNotice')}</p>
-          </div>
-          <ul className="grid gap-2" aria-live="polite">
-            {pending.map((model, index) => {
-              const id = `${baseId}-${index}`;
-              const checkedModel = !!checked[model.repo_id];
-              return (
-                <li key={model.repo_id}>
-                  <label
-                    htmlFor={id}
-                    className={cn(
-                      'group flex cursor-pointer items-start gap-3 rounded-lg border bg-background/75 p-3 text-sm shadow-sm transition-[border-color,background-color] motion-reduce:transition-none',
-                      checkedModel
-                        ? 'border-primary/60 bg-primary/[0.07]'
-                        : 'border-border hover:border-foreground/25',
-                    )}
-                  >
-                    <span className="min-w-0 flex-1 space-y-1">
-                      <span aria-hidden="true" className="flex items-start gap-2 font-medium text-foreground">
-                        <ModelLicenseIcon category={modelLicenseCategory(model.category)} className="mt-0.5 size-4 shrink-0" />
-                        <span data-model-label={model.label} className="break-all after:content-[attr(data-model-label)]" />
-                      </span>
-                      <span className="flex items-start gap-3 leading-relaxed text-muted-foreground">
-                        <input
-                          id={id}
-                          type="checkbox"
-                          checked={!!checked[model.repo_id]}
-                          disabled={busy}
-                          onChange={(event) => {
-                            const value = event.currentTarget.checked;
-                            setChecked((prev) => ({ ...prev, [model.repo_id]: value }));
-                          }}
-                          className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
-                        />
-                        <span>{t('modelLicense.acceptCheckbox', { model: model.label })}</span>
-                      </span>
-                    </span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </>
+        <div className="border-s-2 border-warning/70 ps-3">
+          <p className="max-w-prose text-sm leading-relaxed text-foreground/90">
+            {busy ? t('modelLicense.accepting', 'Accepting licence…') : t('modelLicense.acceptNotice')}
+          </p>
+        </div>
       )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -202,11 +167,6 @@ export function LicenceAcceptanceFooter({
         <Button variant="ghost" disabled={busy || closeDisabled} onClick={onClose}>
           {t('common.close')}
         </Button>
-        {pending.length > 0 && (
-          <Button className="min-w-40" disabled={!allChecked || busy} onClick={() => void accept()}>
-            {pending.length > 1 ? t('modelLicense.acceptAll', { count: pending.length }) : t('modelLicense.accept')}
-          </Button>
-        )}
       </div>
     </div>
   );

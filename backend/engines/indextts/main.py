@@ -46,6 +46,13 @@ Op flow expected by the parent:
     4. Parent -> sidecar: {"op": "shutdown"} -> exit 0
     5. Unknown op -> {"op": "error", "stage": "dispatch",
                       "message": "unknown op: <op>"} and continue.
+    6. An op that dies on a LOST accelerator context -> {"op": "error",
+       "stage": <op>, "message": ..., "fatal": true,
+       "fatal_reason": "accelerator_context_lost"} and exit 1. The CUDA/HIP
+       context is unusable after such a fault, so this process can never infer
+       again; exiting makes the parent respawn it with a fresh context. Staying
+       alive is what turned one transient fault into "all N chapters failed to
+       render" — every retry hit the same dead context.
 
 Restrictions:
 
@@ -65,6 +72,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import logging
 import math
 import ntpath
 import os
@@ -193,7 +201,110 @@ def _recv(stream):
     return json.loads(bytes(body).decode("utf-8"))
 
 
+# ── accelerator-context faults ────────────────────────────────────────────
+
+#: Sentences only a DEAD accelerator context produces. Mirrors
+#: ``backend/core/failure.py::_ACCELERATOR_CONTEXT_FAULT_SIGNATURES`` — this
+#: file runs under the engine's own venv and cannot import parent code, so
+#: ``tests/test_indextts_accelerator_fault_recovery.py`` pins the two lists
+#: together. Every entry is CUDA/HIP's own wording, never a phrase a library
+#: writes in prose: a false positive would exit a healthy sidecar.
+_FATAL_ACCELERATOR_SIGNATURES = (
+    "cuda error:",
+    "cuda_error_",
+    "acceleratorerror",
+    "hip error:",
+    "the launch timed out and was terminated",
+    "unspecified launch failure",
+    "illegal memory access",
+    "device-side assert",
+    "cuda driver shutting down",
+    "cublas_status_",
+    "cudnn_status_internal_error",
+)
+
+#: Failures that share CUDA's wording but are NOT a dead context:
+#: ``no kernel image is available`` is a build/arch mismatch that fails
+#: identically forever, and an OOM leaves the context usable once caches drop.
+_NON_FATAL_ACCELERATOR_SIGNATURES = (
+    "no kernel image is available",
+    "out of memory",
+    "outofmemoryerror",
+)
+
+
+def _is_fatal_accelerator_error(exc: BaseException) -> bool:
+    """Whether ``exc`` means this process can never infer again.
+
+    A kernel that dies asynchronously (``CUDA error: unknown error``,
+    device-side assert, illegal memory access, a Windows display-driver reset)
+    leaves the context poisoned: the failing call is reported here, but every
+    subsequent launch in the same process fails too. No in-process recovery
+    exists — only a new process with a new context. Never raises.
+    """
+    pending: list[BaseException] = [exc]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        low = str(current).lower()
+        recoverable = any(s in low for s in _NON_FATAL_ACCELERATOR_SIGNATURES)
+        if not recoverable and any(s in low for s in _FATAL_ACCELERATOR_SIGNATURES):
+            return True
+        # torch chains the CUDA RuntimeError behind its own wrapper, so the
+        # evidence is often the cause, not the message we catch.
+        if current.__cause__ is not None:
+            pending.append(current.__cause__)
+        if current.__context__ is not None:
+            pending.append(current.__context__)
+    return False
+
+
 # ── model loading (lazy, on first synthesize) ─────────────────────────────
+
+
+#: IndexTTS 2.5 vendors an old copy of transformers' ``modeling_utils`` whose
+#: ``can_generate`` check still prints the PreTrainedModel/GenerationMixin
+#: deprecation banner. It is a FALSE POSITIVE here: the vendored
+#: ``PreTrainedModel`` does inherit ``GenerationMixin`` directly, so
+#: ``generate()`` keeps working regardless of the installed transformers
+#: version (4.52 in the engine venv, pinned <5 by its own requirements), and
+#: the banner's "this model will lose the ability to call generate" claim can
+#: never come true for this class. It is one multi-line WARNING record emitted
+#: on every model load, so it only fills the operator log with an alarming
+#: message about a healthy install.
+_GENERATION_BANNER_MARKER = "doesn't directly inherit from `GenerationMixin`"
+
+#: The banner is logged through the vendored module's own logger; the
+#: installed transformers logger is listed too so a future upstream revision
+#: that imports transformers' ``PreTrainedModel`` instead stays quiet.
+_GENERATION_BANNER_LOGGERS = (
+    "indextts.gpt.transformers_modeling_utils",
+    "transformers.modeling_utils",
+)
+
+
+class _DropGenerationBanner(logging.Filter):
+    """Drop ONLY the spurious GenerationMixin banner; keep every other record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return _GENERATION_BANNER_MARKER not in record.getMessage()
+
+
+def _silence_generation_banner() -> None:
+    """Install the banner filter before the model class is constructed.
+
+    The record fires from ``PreTrainedModel.__init__ → can_generate``, i.e.
+    during ``IndexTTS2(...)``, so the filter has to be attached before the
+    indextts import even happens. Idempotent: the lazy loader can be retried
+    after a failed cold load without stacking filters.
+    """
+    for name in _GENERATION_BANNER_LOGGERS:
+        records = logging.getLogger(name)
+        if not any(isinstance(f, _DropGenerationBanner) for f in records.filters):
+            records.addFilter(_DropGenerationBanner())
 
 
 # Module-level singleton — populated on the first synthesize op and reused
@@ -394,6 +505,7 @@ def _load_model(stdout) -> object:
     if _model is not None:
         return _model
 
+    _silence_generation_banner()
     _send(stdout, {"op": "progress", "stage": "loading_model", "percent": 0})
 
     # Imported lazily so a missing dep doesn't block the ready handshake.
@@ -598,15 +710,26 @@ def main() -> int:
                     "message": f"unknown op: {op!r}",
                 })
         except Exception as exc:
-            # Per-op failure is recoverable — emit the error frame and
-            # stay alive so the parent can retry without paying the
-            # ~20 s respawn cost.
-            _send(stdout, {
+            # Per-op failure is normally recoverable — emit the error frame and
+            # stay alive so the parent can retry without paying the ~20 s
+            # respawn cost. A LOST accelerator context is the exception: the
+            # CUDA/HIP context is dead, so every later request would fail with
+            # the same sentence (the "all N chapters failed to render" cascade).
+            # Flag the frame and exit, so the parent's next request gets a fresh
+            # context instead of a poisoned one.
+            fatal = _is_fatal_accelerator_error(exc)
+            frame = {
                 "op": "error",
                 "stage": op or "unknown",
                 "message": f"{type(exc).__name__}: {exc}",
                 "traceback": traceback.format_exc(),
-            })
+            }
+            if fatal:
+                frame["fatal"] = True
+                frame["fatal_reason"] = "accelerator_context_lost"
+            _send(stdout, frame)
+            if fatal:
+                return 1
 
 
 if __name__ == "__main__":

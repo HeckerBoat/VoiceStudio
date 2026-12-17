@@ -8,7 +8,7 @@ const page = await browser.newPage();
 const ids = [];
 const name = 'Trim verification ' + Date.now();
 try {
-  const upload = await page.request.post('http://127.0.0.1:3900/gallery/upload', {
+  const upload = await page.request.post('http://127.0.0.1:5023/gallery/upload', {
     multipart: {
       name,
       category: 'import',
@@ -60,6 +60,6 @@ try {
   );
 } finally {
   for (const id of ids)
-    await page.request.delete('http://127.0.0.1:3900/gallery/voices/' + encodeURIComponent(id));
+    await page.request.delete('http://127.0.0.1:5023/gallery/voices/' + encodeURIComponent(id));
   await browser.close();
 }

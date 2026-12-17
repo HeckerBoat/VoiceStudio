@@ -57,13 +57,13 @@ the entire pipeline runs on CPU, just slower. Pull size: ~5 GB compressed
 export OMNIVOICE_API_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 
 docker run -d --name omnivoice \
-  -p 127.0.0.1:3900:3900 \
+  -p 127.0.0.1:5023:5023 \
   -e OMNIVOICE_API_KEY="$OMNIVOICE_API_KEY" \
   -v omnivoice-data:/app/omnivoice_data \
   palashdeb/omnivoice-studio:stable
 ```
 
-Open <http://localhost:3900>. The first run downloads a few GB of model weights —
+Open <http://localhost:5023>. The first run downloads a few GB of model weights —
 follow `docker logs -f omnivoice` to watch progress. When the UI asks for an
 API key, paste the generated value; settings and diagnostic actions require
 this administrator session because Docker NAT hides the browser's true
@@ -75,7 +75,7 @@ loopback origin.
 export OMNIVOICE_API_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 
 docker run -d --name omnivoice --gpus all \
-  -p 127.0.0.1:3900:3900 \
+  -p 127.0.0.1:5023:5023 \
   -e OMNIVOICE_API_KEY="$OMNIVOICE_API_KEY" \
   -v omnivoice-data:/app/omnivoice_data \
   palashdeb/omnivoice-studio:stable
@@ -96,7 +96,7 @@ export OMNIVOICE_API_KEY="$(python3 -c 'import secrets; print(secrets.token_urls
 
 docker run -d --name omnivoice \
   --device /dev/kfd --device /dev/dri \
-  -p 127.0.0.1:3900:3900 \
+  -p 127.0.0.1:5023:5023 \
   -e OMNIVOICE_API_KEY="$OMNIVOICE_API_KEY" \
   -v omnivoice-data:/app/omnivoice_data \
   palashdeb/omnivoice-studio:stable-rocm
@@ -169,8 +169,8 @@ adds there are root-owned).
 ## Configuration & networking
 
 - The container binds uvicorn to `0.0.0.0` internally; the host-side
-  `127.0.0.1:3900:3900` mapping is what keeps it loopback-only. Change the
-  mapping to `0.0.0.0:3900:3900` for LAN access.
+  `127.0.0.1:5023:5023` mapping is what keeps it loopback-only. Change the
+  mapping to `0.0.0.0:5023:5023` for LAN access.
 - Behind a reverse proxy on a different origin, set
   `-e OMNIVOICE_PUBLIC_API_BASE=https://api.your-host.example` so the UI targets
   the right API base (works on the prebuilt image; no rebuild needed), and
@@ -180,7 +180,7 @@ adds there are root-owned).
   loopback-origin gate so the admin UI works through Docker's NAT. Set it to `0`
   if you front the container with your own loopback auth proxy.
 - Without an API key, open VoiceStudio by `localhost` or an IP address; to use a
-  host name such as `http://nas.lan:3900`, add `-e OMNIVOICE_ALLOWED_HOSTS=nas.lan`.
+  host name such as `http://nas.lan:5023`, add `-e OMNIVOICE_ALLOWED_HOSTS=nas.lan`.
   URL imports refuse private-network addresses unless
   `-e OMNIVOICE_ALLOW_PRIVATE_URL_IMPORTS=1` is set.
 - For LAN or internet-facing deployments, set a long random

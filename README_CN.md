@@ -29,7 +29,7 @@
 | 创作 | 制作 | 连接 |
 | :--- | :--- | :--- |
 | 克隆一个声音，或设计属于你的声音 | 为视频配上时间轴对齐的配音 | 面向智能体的本地 API 与 MCP |
-| 用悬浮组件随时听写 | 故事、有声书与批量任务 | 可选的远程 worker |
+| 用悬浮组件随时听写 | 故事、有声书与批量任务（自动记忆设置）——支持多选或导入整个文件夹中的 Markdown 文件并逐个生成有声书，批次结束后自动清空输出文件名 | 可选的远程 worker |
 
 从 **VoiceStudio** 开始（默认引擎，基于 k2-fsa/OmniVoice），也可以选择其他引擎。详见[功能与引擎目录](docs/feature-catalog.md)。
 
@@ -112,6 +112,15 @@ bun run dev
 
 </details>
 
+<details>
+<summary><strong>Windows 快速启动（Web 界面）</strong></summary>
+
+在 Windows 上，双击项目根目录下的 **`run_app.bat`** 即可在浏览器中启动 VoiceStudio。脚本会自动检查依赖（`uv`、`node`）、首次运行时构建 Web 界面、启动本地后端，并打开 `http://127.0.0.1:5023`。关闭命令行窗口即可停止后端。
+
+前置条件：[uv](https://docs.astral.sh/uv/) 和 [Node.js](https://nodejs.org/) 需在 `PATH` 中。Python 虚拟环境（`.venv`）会在首次运行时自动创建。
+
+</details>
+
 > **Electron 是唯一的桌面应用与 Web UI。** 0.5.3 版是最后一个 Tauri 版本。现有 Tauri 用户必须[单独安装 Electron](docs/electron-migration.md)。已退役的 Tauri 外壳和旧版 UI 入口均已移除。
 
 ## 文档
@@ -119,6 +128,7 @@ bun run dev
 | 需求 | 链接 |
 |---|---|
 | 安装帮助 | [故障排查](docs/install/troubleshooting.md) · [模型下载](docs/downloading-models.md) |
+| 性能与内存 | [性能指南](docs/performance.md) — 不设计算时长预算、单任务 24 小时卡死上限、任务结束自动清理、Flush caches |
 | 模型与音质 | [引擎指南](docs/engines/README.md) · [基准测试](docs/benchmarks.md) |
 | 集成 | [本地 API](docs/speech-platform.md) · [MCP](docs/mcp.md) · [示例](examples/README.md) |
 | 参与开发 | [贡献指南](.github/CONTRIBUTING.md) · [Electron](electron/README.md) · [更新日志](CHANGELOG.md) |

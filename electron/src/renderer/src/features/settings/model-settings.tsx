@@ -441,8 +441,11 @@ export function ModelSettings({
         }
       />
     );
-  const availableRows = rows?.filter((row) => row.available);
-  const unavailableRows = rows?.filter((row) => !row.available);
+  // The absorbed engines must remain discoverable before their optional runtime
+  // or weights are installed; their rows still report why they cannot run yet.
+  const absorbedTts = new Set(family === 'tts' ? ['m5-tts', 'phonon'] : []);
+  const listedRows = rows?.filter((row) => row.available || absorbedTts.has(row.id));
+  const unavailableRows = rows?.filter((row) => !row.available && !absorbedTts.has(row.id));
   const renderRow = (row: NonNullable<typeof rows>[number]) => {
     const licenseId = licensedEngine(
       row.id,
@@ -576,7 +579,7 @@ export function ModelSettings({
           <SettingsRowsSkeleton label={t('preferences.loading')} />
         ) : (
           <>
-            {availableRows?.map(renderRow)}
+            {listedRows?.map(renderRow)}
             {unavailableRows && unavailableRows.length > 0 && (
               <details className="group">
                 <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">

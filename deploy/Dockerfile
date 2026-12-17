@@ -141,7 +141,7 @@ COPY alembic.ini ./
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
 # Stable container interface for `docker run -P` and published-image consumers.
-EXPOSE 3900
+EXPOSE 5023
 
 # Image-level health probe (compose files define their own; this covers plain
 # `docker run`). Generous start period: first boot creates the venv-less

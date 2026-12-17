@@ -45,7 +45,10 @@ def test_dense_text_is_split_below_the_raw_limit():
     assert all(len(c) <= round(800 / 2.5) for c in chunks)
 
 
-def test_latin_chunking_is_unchanged():
-    # A 400-char English paragraph stays a single chunk under the 800 default.
-    latin = "This is a normal English sentence that carries on. " * 8  # ~408 chars
+def test_latin_chunking_is_not_scaled_like_dense_script():
+    # A 400+ char Latin unit with no sentence boundary stays ONE chunk under the
+    # 800 default: the dense-script downscale must not apply. (Text carrying
+    # several sentences is now split per sentence — requirement 12.)
+    latin = ("a normal english word " * 20).strip()  # ~419 chars, no terminator
+    assert len(latin) > 400
     assert len(split_text_into_chunks(latin, DEFAULT_MAX_CHUNK_CHARS)) == 1

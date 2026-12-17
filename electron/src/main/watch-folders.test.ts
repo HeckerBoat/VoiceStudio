@@ -23,7 +23,7 @@ vi.mock('./dictation-output', () => ({
   },
 }));
 import { installWatchFolders } from './watch-folders';
-function fixture(baseUrl = 'http://127.0.0.1:3900', headers: Record<string, string> = {}) {
+function fixture(baseUrl = 'http://127.0.0.1:5023', headers: Record<string, string> = {}) {
   const frame = { url: 'app://voicestudio/index.html' };
   const contents = Object.assign(new EventEmitter(), { mainFrame: frame });
   const window = { webContents: contents, isDestroyed: () => false };
@@ -78,7 +78,7 @@ it('never registers a picker result after its renderer has closed', async () => 
   f.close();
 });
 it('supplies the trusted backend URL and scoped auth while rejecting malformed uploads', async () => {
-  const f = fixture('https://gpu-box.example:3900', {
+  const f = fixture('https://gpu-box.example:5023', {
     Authorization: 'Bearer scoped-session',
   });
   await f.call('pick');
@@ -94,7 +94,7 @@ it('supplies the trusted backend URL and scoped auth while rejecting malformed u
   await f.call('enqueue', request);
   expect(mocks.request).toHaveBeenLastCalledWith({
     method: 'watch_enqueue',
-    backend_url: 'https://gpu-box.example:3900',
+    backend_url: 'https://gpu-box.example:5023',
     authorization: 'Bearer scoped-session',
     token: 'capability',
     name: 'video.mp4',

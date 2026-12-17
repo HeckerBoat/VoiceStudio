@@ -55,16 +55,17 @@ accepted for compatibility.
 - **Identical model and output quality.**
 - Slightly higher per-call latency (one stdio round-trip per synth).
 - A wedged generation is **killed and recovered** at the recv-timeout deadline
-  (`OMNIVOICE_SIDECAR_RECV_TIMEOUT_S`, default 300s, aligned with the generate
+  (`OMNIVOICE_SIDECAR_RECV_TIMEOUT_S`, default 600s, aligned with the generate
   budget) instead of hanging indefinitely.
 - The default Apple Silicon proxy preserves native advanced parameters,
   deterministic seeds, and longform quality settings across the process
   boundary.
 - The recv-timeout deadline is per call and assumes the route's text chunking:
-  `/generate` and `/v1/audio/speech` split long text into pieces of at most
-  `max_chunk_chars` before calling the engine, so each call stays short. A
-  single very long unchunked `generate()` can exceed the deadline and be killed;
-  that is the watchdog working as intended, not a hang.
+  `/generate` and `/v1/audio/speech` split text into one engine call per
+  sentence (a single sentence longer than `max_chunk_chars` is split further),
+  so each call stays short. A single very long unchunked `generate()` can
+  exceed the deadline and be killed; that is the watchdog working as intended,
+  not a hang.
 
 ## Tuning
 

@@ -72,7 +72,7 @@ export const SOURCE_RELOAD_DEBOUNCE_MS = 250;
  *
  * We spawn `uv`, which spawns uvicorn as its own child. Windows has no signals:
  * `child.kill()` maps to TerminateProcess on the DIRECT child only, so killing
- * `uv` orphaned the uvicorn grandchild — which kept holding port 3900. The next
+ * `uv` orphaned the uvicorn grandchild — which kept holding port 5023. The next
  * spawn then failed to bind ([Errno 10048]), which the supervisor counted as a
  * crash, and three of those tore the whole dev stack down. `taskkill /T` walks
  * the tree; POSIX keeps plain signal delivery.

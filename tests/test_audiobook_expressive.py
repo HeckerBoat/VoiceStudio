@@ -570,7 +570,16 @@ def test_multichunk_join_keeps_trimmed_audio_and_original_drop_indices(monkeypat
     assert reports[0][:3] == ([1], 3, ['first', 'missing', 'last'])
 
 
-def test_omitted_request_join_options_preserve_existing_audio():
-    from api.routers.audiobook import LongformRenderRequest
+def test_omitted_request_trim_edges_defaults_on_but_explicit_false_stays_legacy():
+    """Omitted trim_edges resolves to True (gap-free joins by default); an
+    explicit false still replays the legacy cache key for raw-render purists."""
+    from api.routers.audiobook import LongformRenderRequest, _expressive_opts
+
     request = LongformRenderRequest()
-    assert (request.line_gap_ms, request.paragraph_gap_ms, request.trim_edges) == (0, 0, False)
+    assert (request.line_gap_ms, request.paragraph_gap_ms, request.trim_edges) == (0, 0, None)
+    assert _expressive_opts(request).trim_edges is True
+    assert _expressive_opts(request).cache_signature()  # non-default → distinct key
+
+    legacy = LongformRenderRequest(trim_edges=False)
+    assert _expressive_opts(legacy).trim_edges is False
+    assert _expressive_opts(legacy).cache_signature() == ""

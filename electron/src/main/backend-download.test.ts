@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { resolveBackendDownloadUrl } from './backend-download';
 
 describe('native backend downloads', () => {
-  const backend = 'https://voicebox.example:3900';
+  const backend = 'https://voicebox.example:5023';
 
   it('resolves renderer API paths and packaged app URLs against the active backend', () => {
     expect(resolveBackendDownloadUrl('/api/audio/take.wav', backend)).toBe(
-      'https://voicebox.example:3900/audio/take.wav',
+      'https://voicebox.example:5023/audio/take.wav',
     );
     expect(resolveBackendDownloadUrl('app://voicestudio/api/personas/export/voice', backend)).toBe(
-      'https://voicebox.example:3900/personas/export/voice',
+      'https://voicebox.example:5023/personas/export/voice',
     );
   });
 

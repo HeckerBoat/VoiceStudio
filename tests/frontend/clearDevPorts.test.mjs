@@ -14,20 +14,20 @@ import {
 
 test("parses only requested Windows TCP listeners", () => {
   const output = [
-    "  TCP    0.0.0.0:3900    0.0.0.0:0    LISTENING    1234",
+    "  TCP    0.0.0.0:5023    0.0.0.0:0    LISTENING    1234",
     "  TCP    [::]:3901       [::]:0       LISTENING    5678",
     "  TCP    0.0.0.0:5173    0.0.0.0:0    LISTENING    9999",
   ].join("\r\n");
-  assert.deepEqual(parseWindowsListeners(output, [3900, 3901]), [1234, 5678]);
+  assert.deepEqual(parseWindowsListeners(output, [5023, 3901]), [1234, 5678]);
 });
 
 test("parses only requested Linux listeners and deduplicates pids", () => {
   const output = [
-    'LISTEN 0 512 *:3900 *:* users:(("bun",pid=1234,fd=11))',
+    'LISTEN 0 512 *:5023 *:* users:(("bun",pid=1234,fd=11))',
     'LISTEN 0 512 127.0.0.1:3901 0.0.0.0:* users:(("bun",pid=1234,fd=12))',
     'LISTEN 0 512 *:5173 *:* users:(("bun",pid=9999,fd=8))',
   ].join("\n");
-  assert.deepEqual(parseSsListeners(output, [3900, 3901]), [1234]);
+  assert.deepEqual(parseSsListeners(output, [5023, 3901]), [1234]);
 });
 
 test("command ownership requires a checkout path boundary", () => {
@@ -72,7 +72,7 @@ test("refuses an unrelated listener without signalling it", async () => {
     stop: async (...args) => signals.push(args),
     sleep: async () => {},
   };
-  await assert.rejects(clearDevPortsWith([3900], ops), /Refusing to stop unrelated process 1234/);
+  await assert.rejects(clearDevPortsWith([5023], ops), /Refusing to stop unrelated process 1234/);
   assert.deepEqual(signals, []);
 });
 
@@ -85,7 +85,7 @@ test("refuses Windows auto-stop when termination cannot bind to the inspected pr
     stop: async (...args) => signals.push(args),
     sleep: async () => {},
   };
-  await assert.rejects(clearDevPortsWith([3900], ops), /stop it in Task Manager and retry/);
+  await assert.rejects(clearDevPortsWith([5023], ops), /stop it in Task Manager and retry/);
   assert.deepEqual(signals, []);
 });
 
@@ -103,7 +103,7 @@ test("never force-kills a recycled pid", async () => {
     stop: async (pid, force) => signals.push([pid, force]),
     sleep: async () => {},
   };
-  await clearDevPortsWith([3900], ops);
+  await clearDevPortsWith([5023], ops);
   assert.deepEqual(signals, [[1234, false]]);
 });
 
@@ -116,7 +116,7 @@ test("escalates only while ownership and identity remain stable", async () => {
     stop: async (pid, force) => signals.push([pid, force]),
     sleep: async () => {},
   };
-  await clearDevPortsWith([3900], ops);
+  await clearDevPortsWith([5023], ops);
   assert.deepEqual(signals, [
     [1234, false],
     [1234, true],
@@ -133,7 +133,7 @@ test("does not force-kill when the platform cannot prove process identity precis
     stop: async (pid, force) => signals.push([pid, force]),
     sleep: async () => {},
   };
-  await clearDevPortsWith([3900], ops);
+  await clearDevPortsWith([5023], ops);
   assert.deepEqual(signals, [[1234, false]]);
 });
 
@@ -149,7 +149,7 @@ test("waits for the listener to disappear after force stop", async () => {
       sleeps += 1;
     },
   };
-  await clearDevPortsWith([3900], ops);
+  await clearDevPortsWith([5023], ops);
   assert.deepEqual(signals, [
     [1234, false],
     [1234, true],
@@ -204,7 +204,7 @@ test("windows stop fails when Terminate reports a non-zero ReturnValue", () => {
 // #1974: a backend the Tauri shell spawned lives under a per-app directory
 // named after the bundle id, not under the git checkout. The ownership test
 // only knew about the checkout, so the launcher treated its own orphaned
-// backend as a stranger, refused to reclaim port 3900, and aborted the run
+// backend as a stranger, refused to reclaim port 5023, and aborted the run
 // with no way forward but Task Manager.
 test("an app-managed backend is recognised as ours", () => {
   const root = "/work/VoiceStudio";
@@ -242,7 +242,7 @@ test("a foreign process is still refused", () => {
   // The guard exists to avoid killing someone else's service on the port;
   // widening ownership must not widen it to everything.
   const root = "/work/VoiceStudio";
-  assert.equal(belongsToCheckout("", "python -m http.server 3900", "", false, root), false);
+  assert.equal(belongsToCheckout("", "python -m http.server 5023", "", false, root), false);
   assert.equal(belongsToCheckout("", "", "/usr/bin/python3", false, root), false);
   assert.equal(
     belongsToCheckout("", "node /opt/com.someoneelse.app/server.js", "", false, root),

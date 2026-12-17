@@ -36,7 +36,7 @@ function renderSettings(overrides: { tailscale?: object; uiPort?: number | null 
     if (path === '/system/network/state') return Promise.resolve(state);
     if (path === '/system/info') {
       return Promise.resolve({
-        backend_port: 3900,
+        backend_port: 5023,
         ui_port: overrides.uiPort === undefined ? 3902 : overrides.uiPort,
         share_port_base: 3901,
       });

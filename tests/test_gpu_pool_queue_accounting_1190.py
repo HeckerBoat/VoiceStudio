@@ -196,19 +196,28 @@ def test_reset_still_swaps_the_pool_for_new_work(mm, monkeypatch):
 # ── Defect 3: the message must tell the truth ───────────────────────────────
 
 
-def test_timeout_guidance_does_not_claim_capacity_was_restored(mm):
+def test_timeout_guidance_does_not_claim_capacity_was_restored(mm, monkeypatch):
+    # Pin the host family: only the CPU branch of _timeout_guidance carries
+    # "restart the backend", so an unpinned host makes this pass on one
+    # machine and fail on another.
+    import types
+    import core.device_caps as caps
+
+    monkeypatch.setattr(
+        caps, "detect_host_caps", lambda: types.SimpleNamespace(
+            family="cpu", device_name="", vram_gb=0.0,
+        )
+    )
     msg = mm._timeout_guidance("TTS generate", 300.0)
     assert "Capacity was restored automatically" not in msg
     assert "restored" not in msg
     # It says what actually happens instead.
     assert "cannot be killed" in msg
     assert "until it finishes" in msg
-    # Actionable for interactive users AND scripted clients.
-    assert "restart the backend" in msg
-    # #1808: the budget moved into Settings → Performance & Device in #1797,
-    # so the remedy names that control now. The env var still works and still
-    # shadows the setting — only which one we point the user at changed.
-    assert "Settings → Performance & Device" in msg
+    # Actionable for interactive users: reclaim the hold without a restart.
+    assert "Flush caches" in msg
+    # The compute-time budget (and its Settings panel) is gone.
+    assert "Settings → Performance & Device" not in msg
 
 
 # ── Defect 4: every dispatch uses the shared length-scaled budget ───────────
@@ -247,23 +256,21 @@ def test_no_gpu_dispatch_relies_on_the_flat_default_budget():
                for p, line, kws in calls if "timeout" not in kws]
     assert not missing, (
         "GPU dispatches with no explicit timeout (they silently inherit the "
-        f"flat GPU_JOB_TIMEOUT_S): {missing}"
+        f"default 24 h bound): {missing}"
     )
 
 
-def test_scaled_budget_has_one_implementation(mm):
+def test_budget_has_one_implementation(mm):
     """generation.py's helper delegates to the canonical one, so the routers
-    that import it directly can't drift from /generate."""
+    that import it directly can't drift from /generate. Since the compute-time
+    budget was removed the answer is the same 24 h wedge cap for every input."""
     import api.routers.generation as g
 
     long_text = "x" * 41_200
-    assert mm.generate_timeout_s("hi", execution_device="cuda") == mm.GPU_JOB_TIMEOUT_S
-    assert mm.generate_timeout_s(long_text, execution_device="cuda") == pytest.approx(
-        mm.GPU_JOB_TIMEOUT_S + 1000.0)
-    assert g._generate_timeout_s(long_text, execution_device="cuda") == mm.generate_timeout_s(
-        long_text, execution_device="cuda"
-    )
-    assert mm.generate_timeout_s(None, execution_device="cuda") == mm.GPU_JOB_TIMEOUT_S
+    assert mm.generate_timeout_s("hi", execution_device="cuda") == mm.JOB_WEDGE_CAP_S
+    assert mm.generate_timeout_s(long_text, execution_device="cuda") == mm.JOB_WEDGE_CAP_S
+    assert g._generate_timeout_s(long_text, execution_device="cuda") == mm.JOB_WEDGE_CAP_S
+    assert mm.generate_timeout_s(None, execution_device="cuda") == mm.JOB_WEDGE_CAP_S
 
 
 def test_watermark_dispatches_leave_the_gpu_pool():
@@ -407,9 +414,9 @@ def test_speech_timeout_is_a_retryable_503_not_a_500(mm, client, monkeypatch):
     """A generate that overran its budget used to reach the scripted client as
     a generic 500 — indistinguishable from a crash."""
     _register_engine(monkeypatch, "slow-gen-fake", sleep_s=3.0)
-    # The route derives its budget from the shared helper at call time, so
-    # shrinking the constant proves the route is actually using it (#1190).
-    monkeypatch.setattr(mm, "GPU_JOB_TIMEOUT_S", 0.3)
+    # The route derives its bound from the shared helper at call time, so
+    # shrinking the cap proves the route is actually using it (#1190).
+    monkeypatch.setattr(mm, "JOB_WEDGE_CAP_S", 0.3)
 
     res = client.post("/v1/audio/speech", json={
         "model": "slow-gen-fake", "input": "Hello.", "response_format": "wav",

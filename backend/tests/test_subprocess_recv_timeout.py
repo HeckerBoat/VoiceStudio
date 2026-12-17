@@ -6,11 +6,11 @@ more engines — confucius4, dots_tts, moss_tts_v15, supertonic3 — inherited t
 same 60s and were killed the same way.
 
 60s is the ``health_check`` ping budget. Inheriting it as a *generation*
-deadline puts the sidecar watchdog five to ten times below
-``model_manager.generate_timeout_s`` (300s accelerated, 600s CPU), so the
-watchdog reclaims a sidecar the caller still considers well inside its budget.
-Every engine that overrode the hook picked 300s..900s, i.e. at or above the
-accelerated budget; the four that stayed silent are the whole bug.
+deadline puts the sidecar watchdog far below ``model_manager.generate_timeout_s``
+(now the 24 h stuck-task cap — there is no compute-time budget), so the watchdog
+reclaims a sidecar the caller still considers well inside its bound.
+Every engine that overrode the hook picked 300s..900s; the four that stayed
+silent are the whole bug.
 
 The invariant below is what keeps a new engine from re-entering that state by
 omission, which is the part #1611 could not do by fixing one engine.
@@ -67,26 +67,27 @@ def test_regressed_engines_no_longer_inherit_the_ping_budget(engine_id):
     assert cls.__new__(cls).recv_timeout_s > RECV_TIMEOUT_S
 
 
-def test_no_registered_sidecar_undercuts_the_accelerated_job_budget():
+def test_no_registered_sidecar_undercuts_the_stuck_task_cap():
     """The class-level guard #1611 was missing.
 
-    A new SubprocessBackend that simply does not think about ``recv_timeout_s``
-    now inherits a deadline that already satisfies this; one that overrides it
-    with something too small fails here rather than in a user's generation.
+    VoiceStudio applies no compute-time budget (owner decision, 2026-12-15), so
+    the outer guard now runs to the 24 h wedge cap; a sidecar deadline below a
+    minute is what #2103 was about. Anything an engine overrides must still sit
+    above the ping budget, or a healthy synthesis is killed at a ping's deadline.
     """
-    from services.model_manager import GPU_JOB_TIMEOUT_S
+    from services.subprocess_backend import RECV_TIMEOUT_S
     too_short = {}
     for engine_id, cls in _subprocess_backend_classes().items():
         deadline = cls.__new__(cls).recv_timeout_s
-        if deadline < GPU_JOB_TIMEOUT_S:
+        if deadline <= RECV_TIMEOUT_S:
             too_short[engine_id] = deadline
     assert not too_short, (
-        "these sidecars would be killed before their own job budget expires: "
-        f"{too_short} (accelerated budget is {GPU_JOB_TIMEOUT_S:g}s)"
+        "these sidecars inherit the ping budget as their generation deadline: "
+        f"{too_short} (ping budget is {RECV_TIMEOUT_S:g}s)"
     )
 
 
-# ── a constant is not enough: the budget scales with the text (#2109 review) ─
+# ── a constant is not enough: the deadline must cover the granted bound ─────
 
 
 def _SilentBackend():
@@ -114,20 +115,16 @@ def _OpinionatedBackend():
     return backend
 
 
-def test_a_long_passage_raises_the_deadline_past_the_flat_default():
-    # generate_timeout_s adds 1s per 40 characters past a 1200-char allowance,
-    # so a long passage is granted more than the flat floor.
-    from services.subprocess_backend import GENERATE_RECV_TIMEOUT_S
+def test_the_sidecar_deadline_follows_the_stuck_task_cap():
+    # No compute-time budget any more: the deadline is the same 24 h wedge cap
+    # for every text length, and it must not undercut it.
+    from services.model_manager import generate_timeout_s
     backend = _SilentBackend()
     short = backend._effective_recv_timeout_s("hello")
-    long_text = "x" * 200_000
-    long_deadline = backend._effective_recv_timeout_s(long_text)
+    long_deadline = backend._effective_recv_timeout_s("x" * 200_000)
 
-    assert short == GENERATE_RECV_TIMEOUT_S
-    assert long_deadline > short
-    # And it tracks the budget itself, not some second guess at it.
-    from services.model_manager import generate_timeout_s
-    assert generate_timeout_s(long_text, engine=backend) >= long_deadline + 5.0
+    assert short == long_deadline
+    assert short >= generate_timeout_s("hello", engine=backend)
 
 
 def test_an_engine_that_opts_down_keeps_its_own_deadline():
@@ -210,14 +207,7 @@ def test_timeout_error_names_the_deadline_instead_of_blaming_the_pipe(
 def test_outer_guard_outlasts_sidecar_watchdog(text, engine_type):
     from services.model_manager import generate_timeout_s
     backend = engine_type()
-    assert generate_timeout_s(text, engine=backend) >= backend._effective_recv_timeout_s(text) + 5.0
-
-
-def test_explicit_generation_budget_is_authoritative(monkeypatch):
-    import services.model_manager as mm
-    monkeypatch.setattr(mm, 'GPU_JOB_TIMEOUT_S', 12.0)
-    monkeypatch.setattr(mm, '_GENERATE_TIMEOUT_EXPLICIT', True)
-    assert mm.generate_timeout_s('short', engine=_SilentBackend(), execution_device='cuda') == 12.0
+    assert generate_timeout_s(text, engine=backend) >= backend._effective_recv_timeout_s(text)
 
 
 @pytest.mark.asyncio

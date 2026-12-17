@@ -29,7 +29,7 @@
 | Create | Produce | Connect |
 | :--- | :--- | :--- |
 | Clone a voice or design your own | Dub videos with timed speech | Local API & MCP for agents |
-| Dictate with a floating widget | Stories, audiobooks & batch jobs | Reusable recipes & watch folders |
+| Dictate with a floating widget | Stories, audiobooks & batch jobs with remembered settings — import multiple Markdown files or a whole folder, queue one audiobook per file, and clear the output name when the batch finishes | Reusable recipes & watch folders |
 
 Start with **VoiceStudio** (default, powered by k2-fsa/OmniVoice), or choose another engine. [Features & engine catalog](docs/feature-catalog.md).
 
@@ -125,6 +125,15 @@ Add `-- --install` for the networked managed-runtime installation check.
 
 </details>
 
+<details>
+<summary><strong>Windows quick start (web UI)</strong></summary>
+
+On Windows, double-click **`run_app.bat`** in the project root to launch VoiceStudio in your browser. The script checks dependencies (`uv`, `node`), builds the web UI on first run, starts the local backend, and opens `http://127.0.0.1:5023`. Close the command window to stop the backend.
+
+Prerequisites: [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org/) must be on your `PATH`. The Python virtual environment (`.venv`) is created automatically on first run.
+
+</details>
+
 > **Electron is the only desktop app and web UI.** Version 0.5.3 was the final Tauri release. Existing Tauri users must [install Electron separately](docs/electron-migration.md). The retired Tauri shell and legacy UI entry points have been removed.
 
 ## Documentation
@@ -132,6 +141,7 @@ Add `-- --install` for the networked managed-runtime installation check.
 | Need | Start here |
 |---|---|
 | Setup help | [Troubleshooting](docs/install/troubleshooting.md) · [Model downloads](docs/downloading-models.md) |
+| Performance & memory | [Performance guide](docs/performance.md) — the 24 h stuck-task cap (no compute-time budget), automatic post-task cleanup, Flush caches |
 | Models & audio quality | [Engine guides](docs/engines/README.md) · [Benchmarks](docs/benchmarks.md) |
 | Integrations | [Local API](docs/speech-platform.md) · [MCP](docs/mcp.md) · [Examples](examples/README.md) |
 | Development | [Contributing](.github/CONTRIBUTING.md) · [Electron](electron/README.md) · [Changelog](CHANGELOG.md) |

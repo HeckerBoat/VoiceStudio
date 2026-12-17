@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Start the OmniVoice FastAPI backend on 127.0.0.1:3900, detached, idempotent.
+# Start the OmniVoice FastAPI backend on 127.0.0.1:5023, detached, idempotent.
 # Honors $OMNIVOICE_HOME (default ~/VoiceStudio).
 #
 # Exit codes:
 #   0   success (already running, or freshly started + healthy within 60s)
 #   2   $OMNIVOICE_HOME doesn't exist
-#   3   port 3900 held but /health unresponsive (won't auto-kill — caller decides)
+#   3   port 5023 held but /health unresponsive (won't auto-kill — caller decides)
 #   4   backend started but /health didn't respond within 60s
 #   5   uvicorn process died during the wait
 
 set -euo pipefail
 
 HOME_DIR="${OMNIVOICE_HOME:-$HOME/VoiceStudio}"
-URL="${OMNIVOICE_API_URL:-http://127.0.0.1:3900}"
+URL="${OMNIVOICE_API_URL:-http://127.0.0.1:5023}"
 LOG="$HOME_DIR/backend.log"
 
 if [ ! -d "$HOME_DIR" ]; then
@@ -29,10 +29,10 @@ if curl -sf --max-time 2 "$URL/health" >/dev/null 2>&1; then
 fi
 
 # Port held by something else? Identify it before refusing.
-BIND_PID="$(lsof -nP -iTCP:3900 -sTCP:LISTEN -t 2>/dev/null | head -1)"
+BIND_PID="$(lsof -nP -iTCP:5023 -sTCP:LISTEN -t 2>/dev/null | head -1)"
 if [ -n "$BIND_PID" ]; then
   BIND_CMD="$(ps -o command= -p "$BIND_PID" 2>/dev/null || echo "?")"
-  echo "port 3900 held by PID $BIND_PID but /health not responding — investigate before starting" >&2
+  echo "port 5023 held by PID $BIND_PID but /health not responding — investigate before starting" >&2
   echo "  bound process: $BIND_CMD" >&2
   case "$BIND_CMD" in
     *uvicorn*main:app*)
@@ -46,7 +46,7 @@ if [ -n "$BIND_PID" ]; then
 fi
 
 cd "$HOME_DIR"
-nohup uv run uvicorn main:app --app-dir backend --host 127.0.0.1 --port 3900 \
+nohup uv run uvicorn main:app --app-dir backend --host 127.0.0.1 --port 5023 \
   > "$LOG" 2>&1 &
 PID=$!
 echo "starting backend (PID $PID, log: $LOG)..."

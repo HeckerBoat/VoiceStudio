@@ -35,7 +35,7 @@ tool by path:
 | Variable | Values | Effect |
 |---|---|---|
 | `OMNIVOICE_MCP_OUTPUT_MODE` | `resources` (default) · `files` · `both` | `resources` returns `wav_base64` inline (the original contract). `files` returns `audio_url` (the render served at `/audio/<audio_id>.<format>`) and, when a base path is set, `output_path` — the requested format written into that directory. `both` returns everything (the inline data is always WAV). |
-| `OMNIVOICE_MCP_TIMEOUT_S` | seconds (default: follows the backend) | How long a tool waits on the backend. Unset, each tool waits as long as the backend itself would, plus 30 s, and never less than 120 s. `transcribe` follows `OMNIVOICE_ASR_TRANSCRIBE_TIMEOUT_S` (300 s by default, queue time included). `generate_speech` follows the backend's queue wait (`OMNIVOICE_GPU_QUEUE_TIMEOUT_S`, 1,800 s by default) plus the larger of `OMNIVOICE_GENERATE_TIMEOUT_S` and `OMNIVOICE_CPU_GENERATE_TIMEOUT_S`, plus 1 s per 40 characters past 1,200. The agent then gets the backend's own timeout error instead of an empty one. Set this to use one fixed wait for every tool. On a machine that hasn't downloaded the OmniVoice model yet, the first `generate_speech` also downloads it (about 2.3 GB) inside the backend's budget: install the model first (first-run setup, or Model Catalogue) or raise `OMNIVOICE_GENERATE_TIMEOUT_S` before the first call. |
+| `OMNIVOICE_MCP_TIMEOUT_S` | seconds (default: follows the backend) | How long a tool waits on the backend. Unset, each tool waits as long as the backend itself would, plus 30 s, and never less than 120 s. `transcribe` follows `OMNIVOICE_ASR_TRANSCRIBE_TIMEOUT_S` (300 s by default, queue time included). `generate_speech` follows the backend's queue wait (`OMNIVOICE_GPU_QUEUE_TIMEOUT_S`, 1,800 s by default) plus the 24-hour stuck-task cap (`OMNIVOICE_JOB_WEDGE_CAP_S`) — there is no compute-time budget. The agent then gets the backend's own timeout error instead of an empty one. Set this to use one fixed wait for every tool. On a machine that hasn't downloaded the OmniVoice model yet, the first `generate_speech` also downloads it (about 2.3 GB) under the model-load clock: install the model first (first-run setup, or Model Catalogue). |
 | `OMNIVOICE_MCP_BASE_PATH` | a directory | The **security boundary** for file-shaped traffic. `transcribe(audio_path=…)` and `clone_voice(ref_audio_path=…)` read only from inside it (relative paths resolve against it, absolute paths must already lie within it, symlinks are resolved before the check), and files mode writes only into it. With no base path configured, path arguments are refused with a reason. |
 
 `generate_speech(format="wav")` remains the default; `format="ogg"` and
@@ -74,7 +74,7 @@ still returning a path the agent can use.
 Point your client at the mounted endpoint:
 
 ```
-http://localhost:3900/mcp/
+http://localhost:5023/mcp/
 ```
 
 Keep the trailing slash: `/mcp/` works on every VoiceStudio version. Current
@@ -92,7 +92,7 @@ the exported table is:
 
 ```toml
 [mcp_servers.voicestudio]
-url = "http://127.0.0.1:3900/mcp/"
+url = "http://127.0.0.1:5023/mcp/"
 http_headers = { "X-OmniVoice-Client-Id" = "codex-cli" }
 ```
 
@@ -106,7 +106,7 @@ connects with no extra VoiceStudio setup. Add the server to
 ```yaml
 mcp_servers:
   voicestudio:
-    url: "http://127.0.0.1:3900/mcp/"
+    url: "http://127.0.0.1:5023/mcp/"
     headers:
       X-OmniVoice-Client-Id: "hermes"
 ```
@@ -165,7 +165,7 @@ this into your client's MCP config (`docs/mcp.json` is a template):
       "command": "python",
       "args": ["-m", "backend.mcp_shim"],
       "cwd": "/path/to/VoiceStudio",
-      "env": { "OMNIVOICE_PORT": "3900", "OMNIVOICE_CLIENT_ID": "claude-code" }
+      "env": { "OMNIVOICE_PORT": "5023", "OMNIVOICE_CLIENT_ID": "claude-code" }
     }
   }
 }
@@ -199,13 +199,13 @@ Manage bindings over the loopback REST API (the Settings UI uses these):
 
 ```bash
 # list
-curl localhost:3900/api/mcp/bindings
+curl localhost:5023/api/mcp/bindings
 # bind claude-code → a voice profile
-curl -X PUT localhost:3900/api/mcp/bindings \
+curl -X PUT localhost:5023/api/mcp/bindings \
   -H 'Content-Type: application/json' \
   -d '{"client_id":"claude-code","label":"Claude Code","profile_id":"<voice-profile-id>"}'
 # remove
-curl -X DELETE localhost:3900/api/mcp/bindings/claude-code
+curl -X DELETE localhost:5023/api/mcp/bindings/claude-code
 ```
 
 Prefer a [consent-verified](../docs/competitive-analysis.md) voice profile for

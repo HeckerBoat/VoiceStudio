@@ -535,16 +535,16 @@ mod tests {
     #[test]
     fn backend_endpoint_accepts_remote_https_without_credential_injection() {
         assert_eq!(
-            batch_endpoint("https://gpu-box.example:3900")
+            batch_endpoint("https://gpu-box.example:5023")
                 .unwrap()
                 .as_str(),
-            "https://gpu-box.example:3900/batch/enqueue"
+            "https://gpu-box.example:5023/batch/enqueue"
         );
         for bad in [
             "file:///tmp/backend",
-            "https://user:secret@gpu-box.example:3900",
-            "https://gpu-box.example:3900/other",
-            "https://gpu-box.example:3900?token=secret",
+            "https://user:secret@gpu-box.example:5023",
+            "https://gpu-box.example:5023/other",
+            "https://gpu-box.example:5023?token=secret",
         ] {
             assert!(batch_endpoint(bad).is_err(), "accepted {bad:?}");
         }
@@ -737,10 +737,10 @@ mod tests {
 mod transport_tests {
     #[test]
     fn credentials_require_tls_except_loopback() {
-        for base in ["http://127.0.0.1:3900", "http://[::1]:3900", "http://localhost:3900", "https://gpu.example"] {
+        for base in ["http://127.0.0.1:5023", "http://[::1]:5023", "http://localhost:5023", "https://gpu.example"] {
             assert!(super::validate_upload_authorization(&super::batch_endpoint(base).unwrap(), Some("Bearer secret")).is_ok());
         }
-        for base in ["http://gpu.example", "http://192.168.1.2:3900", "http://localhost.evil.test"] {
+        for base in ["http://gpu.example", "http://192.168.1.2:5023", "http://localhost.evil.test"] {
             let url = super::batch_endpoint(base).unwrap();
             assert!(super::validate_upload_authorization(&url, Some("Bearer secret")).is_err());
             assert!(super::validate_upload_authorization(&url, None).is_ok());

@@ -16,7 +16,7 @@ describe('repair log analysis', () => {
   it.each([
     ['403 Client Error: Cannot access gated repo', 'hfAccess'],
     ['CUDA out of memory while loading model', 'memory'],
-    ['EADDRINUSE: port 3900 is already in use', 'port'],
+    ['EADDRINUSE: port 5023 is already in use', 'port'],
     ["ModuleNotFoundError: No module named 'torch'", 'brokenRuntime'],
   ])('recognizes %s', (line, cause) => {
     expect(repairLogCause([line])).toBe(cause);

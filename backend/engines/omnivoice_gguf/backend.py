@@ -126,11 +126,11 @@ def _binary_path(slug: Optional[str] = None) -> Path:
 def _generate_timeout_s() -> float:
     """Hard per-spawn timeout for the C++ binary, read from the env at call time.
 
-    ``OMNIVOICE_GGUF_GENERATE_TIMEOUT_S`` overrides; the default sits ABOVE
-    the GPU-pool generate budget (``OMNIVOICE_GENERATE_TIMEOUT_S``, 300s
-    floor) on purpose — the pool guard is the real, well-diagnosed deadline,
-    and this one only reaps a truly wedged C++ process. The old hardcoded
-    120s killed legitimate CPU-only generates mid-synthesis (#1348).
+    ``OMNIVOICE_GGUF_GENERATE_TIMEOUT_S`` overrides; the default matches the
+    backend's 24-hour stuck-task cap. VoiceStudio applies no compute-time budget
+    (owner decision, 2026-12-15), so this only reaps a truly wedged C++
+    process. The old hardcoded 120s killed legitimate CPU-only generates
+    mid-synthesis (#1348).
     """
     raw = os.environ.get("OMNIVOICE_GGUF_GENERATE_TIMEOUT_S")
     if raw:
@@ -144,7 +144,7 @@ def _generate_timeout_s() -> float:
         logger.warning(
             "Ignoring invalid OMNIVOICE_GGUF_GENERATE_TIMEOUT_S=%r", raw
         )
-    return 600.0
+    return 86400.0
 
 
 def _spawn_env() -> dict[str, str]:

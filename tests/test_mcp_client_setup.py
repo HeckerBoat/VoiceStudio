@@ -81,7 +81,7 @@ def test_client_setup_initializes_lists_tools_and_preserves_voice_binding(monkey
 
 
 def test_standalone_server_calls_the_backend_on_its_real_port(monkeypatch):
-    """Without a mounted app the tools go over HTTP to OMNIVOICE_PORT, not :3900."""
+    """Without a mounted app the tools go over HTTP to OMNIVOICE_PORT, not :5023."""
     import asyncio
     import httpx
     import mcp_server

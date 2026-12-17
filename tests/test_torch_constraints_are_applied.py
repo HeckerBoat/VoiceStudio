@@ -117,7 +117,7 @@ def test_docker_install_and_runtime_use_the_guarded_python():
     install = text[install_start:install_end]
     assert '--python "$(command -v python3)"' in install
     assert "--system" not in install
-    assert "EXPOSE 3900" in text
+    assert "EXPOSE 5023" in text
     assert 'CMD ["python3", "backend/docker_entrypoint.py", "--health-check"]' in text
     assert 'ENTRYPOINT ["python3", "backend/docker_entrypoint.py"]' in text
 

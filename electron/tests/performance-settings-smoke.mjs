@@ -59,7 +59,6 @@ try {
   };
   const performanceUpdates = [];
   let rejectDevice = false;
-  const budgets = [];
   await page.route('**/api/api/settings/compute-device', (route) => {
     if (route.request().method() === 'PUT') {
       if (rejectDevice) return route.fulfill({ status: 500, json: { detail: 'Failed' } });
@@ -119,25 +118,12 @@ try {
   await page.route('**/api/batch/jobs**', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/system/info', (route) =>
     route.fulfill({
-      json: {
-        platform: 'win32',
-        arch: 'x64',
-        python: '3.11',
-        generate_timeout_s: 300,
-        cpu_generate_timeout_s: 600,
-        generate_timeout_shadowed: false,
-        cpu_generate_timeout_shadowed: true,
-      },
+      json: { platform: 'win32', arch: 'x64', python: '3.11' },
     }),
   );
   await page.route('**/api/sysinfo', (route) =>
     route.fulfill({ json: { ram: 12, total_ram: 32, vram: 4, gpu_active: true } }),
   );
-  await page.route('**/api/system/set-env', (route) => {
-    const body = route.request().postDataJSON();
-    budgets.push(body);
-    return route.fulfill({ json: { shadowed: body.key.includes('CPU') } });
-  });
   const base = process.env.VOICESTUDIO_UI_URL || 'http://localhost:3902';
   await page.goto(base + '/#/settings/performance');
   await page.getByRole('radiogroup').first().waitFor();
@@ -179,30 +165,13 @@ try {
   await toggle.click();
   await toggle.and(page.locator('[aria-checked="true"]')).waitFor();
   assert.equal(compile.enabled, true);
-  const gpuBudget = page.getByRole('spinbutton', {
-    name: t('settings.generate_timeout_gpu'),
-    exact: true,
-  });
-  await gpuBudget.fill('21601');
-  assert.equal(await gpuBudget.locator('..').getByRole('button').isDisabled(), true);
-  await gpuBudget.fill('900');
-  const savedBudget = page.waitForResponse((response) =>
-    response.url().endsWith('/system/set-env'),
+  // The compute-time budget was removed (owner decision, 2026-12-15): the
+  // page no longer renders the section or either input.
+  assert.equal(await page.getByText(t('settings.generate_budget_title')).count(), 0);
+  assert.equal(
+    await page.getByRole('spinbutton', { name: t('settings.generate_timeout_gpu') }).count(),
+    0,
   );
-  await gpuBudget.press('Enter');
-  await savedBudget;
-  assert.deepEqual(budgets[0], { key: 'OMNIVOICE_GENERATE_TIMEOUT_S', value: '900' });
-  const cpuBudget = page.getByRole('spinbutton', {
-    name: t('settings.generate_timeout_cpu'),
-    exact: true,
-  });
-  await cpuBudget.fill('1200');
-  await cpuBudget.press('Enter');
-  await page
-    .getByRole('status')
-    .filter({ hasText: t('settings.generate_timeout_shadowed_note') })
-    .waitFor();
-  assert.equal(budgets.length, 2);
   device = {
     ...device,
     value: 'mps',

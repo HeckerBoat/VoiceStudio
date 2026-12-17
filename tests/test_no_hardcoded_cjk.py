@@ -67,6 +67,7 @@ _ALLOWED_FILES = {
     "omnivoice/utils/text.py",
     # Model / engine vocabulary & identifiers (the model/engine requires these)
     "backend/services/tts_backend.py",            # CosyVoice speaker IDs
+    "backend/main.py",                            # startup banner prints the externally exposed socket (owner requirement)
     "backend/core/personalities.py",              # Chinese-dialect showcase preset
     "backend/core/archetypes.py",                 # Chinese-dialect + JA/KO multilingual preview sample text
     "backend/core/describe_voice.py",             # pinyin → Chinese-dialect token mapping (model vocabulary, #317)

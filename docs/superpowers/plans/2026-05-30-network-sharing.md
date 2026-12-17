@@ -32,7 +32,7 @@
 - `frontend/src/App.jsx` (or root) — mount `<RemoteAuthGate/>`.
 - `frontend/package.json` — add `qrcode`.
 
-**Constant:** the primary backend port is the hardcoded literal `3900` (`backend/main.py`; no `OMNIVOICE_PORT`). Introduce `BACKEND_PORT = 3900` in `backend/services/network_share.py` and use it as the base; the share port is the first free port from `3901`.
+**Constant:** the primary backend port is the hardcoded literal `5023` (`backend/main.py`; no `OMNIVOICE_PORT`). Introduce `BACKEND_PORT = 5023` in `backend/services/network_share.py` and use it as the base; the share port is the first free port from `3901`.
 
 ---
 
@@ -101,7 +101,7 @@ from typing import Optional
 import psutil
 import uvicorn
 
-BACKEND_PORT = 3900  # must match backend/main.py uvicorn.run(port=...)
+BACKEND_PORT = 5023  # must match backend/main.py uvicorn.run(port=...)
 
 
 @dataclass

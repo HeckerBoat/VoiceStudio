@@ -16,12 +16,12 @@ export interface DemoPreset {
   is_demo: boolean;
 }
 export function DemoPresets({
-  disabled,
+  disabled = false,
   onUse,
   initialOpen = false,
 }: {
   initialOpen?: boolean;
-  disabled: boolean;
+  disabled?: boolean;
   onUse: (preset: DemoPreset) => void;
 }) {
   const { t } = useTranslation();

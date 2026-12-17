@@ -111,6 +111,105 @@ def test_resolve_snapshot_dir_falls_back_to_network_on_cache_miss(monkeypatch):
     assert ov._resolve_snapshot_dir("k2-fsa/OmniVoice") == "/net/snapshot"
 
 
+def test_from_pretrained_loads_complete_cache_without_hub(monkeypatch, tmp_path):
+    """An installed model must load with huggingface.co unreachable.
+
+    FAILS pre-fix: given a repo ID, transformers/huggingface_hub resolve the
+    ``main`` revision against the Hub for EVERY file — a live HTTP request even
+    when the whole snapshot is on disk — so every cold load (the model is
+    offloaded after generation) aborted with ``httpx.ConnectTimeout`` /
+    ``[WinError 10060]`` the moment the network dropped, and each audiobook
+    chapter failed with it. The fully cached checkpoint must be handed to
+    transformers (and the text tokenizer) as a local DIRECTORY.
+    """
+    from omnivoice.models import omnivoice as ov
+
+    snap = tmp_path / "snap"
+    (snap / "audio_tokenizer").mkdir(parents=True)
+    seen: dict = {}
+
+    class _FakeAudioTokenizer:
+        @staticmethod
+        def from_pretrained(path, *a, **k):
+            seen["audio_tokenizer"] = path
+            return object()
+
+    class _FakeFeatureExtractor:
+        sampling_rate = 24000
+
+        @staticmethod
+        def from_pretrained(path, *a, **k):
+            seen["feature_extractor"] = path
+            return _FakeFeatureExtractor()
+
+    class _FakeTokenizer:
+        @staticmethod
+        def from_pretrained(path, *a, **k):
+            seen["tokenizer"] = path
+            return object()
+
+    class _FakeModel:
+        device = "cpu"
+
+    def _fake_base_from_pretrained(cls, path, *a, **k):
+        seen["model"] = path
+        return _FakeModel()
+
+    monkeypatch.setattr(ov, "_cached_snapshot_dir", lambda c: str(snap))
+    monkeypatch.setattr(ov, "_audio_tokenizer_cls", lambda: _FakeAudioTokenizer)
+    monkeypatch.setattr(ov, "AutoTokenizer", _FakeTokenizer)
+    monkeypatch.setattr(ov, "AutoFeatureExtractor", _FakeFeatureExtractor)
+    monkeypatch.setattr(
+        ov.PreTrainedModel,
+        "from_pretrained",
+        classmethod(_fake_base_from_pretrained),
+    )
+
+    ov.OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cpu")
+
+    assert seen["model"] == str(snap)
+    assert seen["tokenizer"] == str(snap)
+    assert seen["audio_tokenizer"] == str(snap / "audio_tokenizer")
+    assert seen["feature_extractor"] == str(snap / "audio_tokenizer")
+
+
+def test_from_pretrained_keeps_repo_id_for_a_cache_miss(monkeypatch):
+    """First installs must keep downloading: only a COMPLETE cache is swapped
+    for its local directory."""
+    from omnivoice.models import omnivoice as ov
+
+    seen: dict = {}
+
+    class _FakeModel:
+        device = "cpu"
+
+    def _fake_base_from_pretrained(cls, path, *a, **k):
+        seen["model"] = path
+        return _FakeModel()
+
+    monkeypatch.setattr(ov, "_cached_snapshot_dir", lambda c: None)
+    monkeypatch.setattr(ov, "_resolve_snapshot_dir", lambda c: "/net/snapshot")
+    monkeypatch.setattr(ov, "_audio_tokenizer_cls", lambda: type(
+        "_T", (), {"from_pretrained": staticmethod(lambda *a, **k: object())}
+    ))
+    monkeypatch.setattr(ov, "AutoTokenizer", type(
+        "_Tok", (), {"from_pretrained": staticmethod(lambda *a, **k: object())}
+    ))
+    fe = type("_FE", (), {
+        "sampling_rate": 24000,
+        "from_pretrained": staticmethod(lambda *a, **k: fe()),
+    })
+    monkeypatch.setattr(ov, "AutoFeatureExtractor", fe)
+    monkeypatch.setattr(
+        ov.PreTrainedModel,
+        "from_pretrained",
+        classmethod(_fake_base_from_pretrained),
+    )
+
+    ov.OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cpu")
+    assert seen["model"] == "k2-fsa/OmniVoice"
+
+
 # ── (b) preload probe: network failure ≠ "model not installed" ──────────────
 
 

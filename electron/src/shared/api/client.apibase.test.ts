@@ -4,19 +4,19 @@ import { _resolveApiBase } from './client';
 describe('_resolveApiBase', () => {
   it('served (non-Tauri, non-dev) → SAME ORIGIN (fixes remote LAN-share CORS)', () => {
     // A device opening the share URL: SPA served from :5050 must talk to :5050,
-    // not a hardcoded :3900 (cross-origin + loopback-only).
+    // not a hardcoded :5023 (cross-origin + loopback-only).
     const win = { location: { origin: 'http://100.64.0.48:5050', hostname: '100.64.0.48' } };
     expect(_resolveApiBase({ DEV: false }, win)).toBe('http://100.64.0.48:5050');
   });
 
   it('Tauri webview → local sidecar (127.0.0.1)', () => {
     const win = { __TAURI__: {}, location: { origin: 'tauri://localhost', hostname: 'localhost' } };
-    expect(_resolveApiBase({}, win)).toBe('http://127.0.0.1:3900');
+    expect(_resolveApiBase({}, win)).toBe('http://127.0.0.1:5023');
   });
 
-  it('vite dev → backend on :3900 (SPA :3901 → API :3900, CORS-allowed)', () => {
+  it('vite dev → backend on :5023 (SPA :3901 → API :5023, CORS-allowed)', () => {
     const win = { location: { origin: 'http://localhost:3901', hostname: 'localhost' } };
-    expect(_resolveApiBase({ DEV: true }, win)).toBe('http://localhost:3900');
+    expect(_resolveApiBase({ DEV: true }, win)).toBe('http://localhost:5023');
   });
 
   it('VITE_API_URL overrides everything', () => {
@@ -25,7 +25,7 @@ describe('_resolveApiBase', () => {
   });
 
   it('no window (SSR) → loopback', () => {
-    expect(_resolveApiBase({}, undefined)).toBe('http://127.0.0.1:3900');
+    expect(_resolveApiBase({}, undefined)).toBe('http://127.0.0.1:5023');
   });
 
   it('honors VITE_API_PORT', () => {
@@ -57,6 +57,6 @@ describe('_resolveApiBase', () => {
       __TAURI_INTERNALS__: {},
       location: { origin: 'tauri://localhost', hostname: 'localhost' },
     };
-    expect(_resolveApiBase({}, win)).toBe('http://127.0.0.1:3900');
+    expect(_resolveApiBase({}, win)).toBe('http://127.0.0.1:5023');
   });
 });

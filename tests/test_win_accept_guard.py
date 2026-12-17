@@ -3,7 +3,7 @@
 CPython's ProactorEventLoop accept loop closes the LISTENING socket on any
 OSError from an accept future, so one WinError 64 (AV/VPN loopback
 inspection, aborted health probe) left the backend alive but deaf on
-127.0.0.1:3900. ``core.win_accept_guard`` wraps ``IocpProactor.accept`` so
+127.0.0.1:5023. ``core.win_accept_guard`` wraps ``IocpProactor.accept`` so
 transient errors re-arm the accept instead.
 
 The unit tests run on every platform with a scripted fake proactor. The

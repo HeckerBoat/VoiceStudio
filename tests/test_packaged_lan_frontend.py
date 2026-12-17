@@ -53,14 +53,14 @@ def test_an_empty_build_directory_is_not_a_web_ui(tmp_path):
 @pytest.mark.parametrize(
     ("client", "host", "expected"),
     [
-        ("127.0.0.1", "localhost:3900", "http://localhost:3901"),
-        ("::1", "[::1]:3900", "http://localhost:3901"),
-        ("127.0.0.1", "127.0.0.1:3900", "http://localhost:3901"),
+        ("127.0.0.1", "localhost:5023", "http://localhost:3901"),
+        ("::1", "[::1]:5023", "http://localhost:3901"),
+        ("127.0.0.1", "127.0.0.1:5023", "http://localhost:3901"),
         # A LAN device addressing the share port.
         ("192.168.1.20", "192.168.1.10:3901", None),
         # A remote client relayed by a loopback proxy (tailscale serve).
         ("127.0.0.1", "studio.tailnet.ts.net", None),
-        (None, "localhost:3900", None),
+        (None, "localhost:5023", None),
         ("127.0.0.1", "", None),
     ],
 )
@@ -128,7 +128,7 @@ def test_lan_device_without_web_ui_is_never_redirected_to_localhost(boot, tmp_pa
 def test_local_dev_browser_still_reaches_the_dev_ui(boot, tmp_path):
     app = boot(tmp_path / "missing")
 
-    response = _get(app, "127.0.0.1", "localhost:3900")
+    response = _get(app, "127.0.0.1", "localhost:5023")
 
     assert response.status_code == 307
     assert response.headers["location"].startswith("http://localhost:")

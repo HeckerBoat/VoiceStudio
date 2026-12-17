@@ -12,10 +12,10 @@ pipeline. ffmpeg-gated — without ffmpeg the job reports an error event and
 stops (the m4b is the only output format).
 
 ``GET /audiobook/jobs`` + ``POST /audiobook/resume/{job_id}`` — durable
-crash-resume: an interrupted render persists its plan + params to a
-``resume.json`` manifest in the job work dir, so it can be resumed later (the
-content-addressed chapter cache makes finished chapters instant) even without
-the original script. The resume UI affordance remains a follow-up.
+crash-resume for Stories only. An interrupted Stories render persists its plan +
+params to a ``resume.json`` manifest in the job work dir, so it can be resumed
+later even without the original script. Interrupted audiobooks are neither
+listed nor resumable through these endpoints.
 
 epub/pdf ingest, ACX mastering shipped; the resume UI surface remains a follow-up.
 """
@@ -31,6 +31,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 
 from core import voice_leases
+from core.path_security import portable_filename
 from core.render_trace import call as trace_call, stage as trace_stage
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
@@ -90,6 +91,43 @@ def _safe_cover_path(cover_path: str | None) -> str | None:
     return real if os.path.isfile(real) else None
 
 
+def _resolve_output_dir(output_dir: str | None) -> str | None:
+    """Validate a user-supplied absolute output folder for the final m4b/mp3.
+
+    Browser clients cannot open the native folder dialog, so they type a path
+    (e.g. ``D:\\Audiobooks``) and the backend writes the finished file there.
+    Returns the absolute, created directory when safe; ``None`` to fall back to
+    ``OUTPUTS_DIR``. Rejects empty/relative/traversal/device-name paths and
+    refuses anything under the Windows system directory.
+    """
+    if not output_dir or not isinstance(output_dir, str):
+        return None
+    raw = output_dir.strip()
+    if not raw:
+        return None
+    # Must be absolute (drive letter on Windows, leading slash elsewhere).
+    if not os.path.isabs(raw):
+        return None
+    # Reject null bytes and control characters.
+    if re.search(r"[\x00-\x1f]", raw):
+        return None
+    # Normalize and resolve (no strict=False → don't require pre-existence).
+    resolved = os.path.realpath(raw)
+    # Refuse the Windows system root as a cheap safety net.
+    if os.name == "nt":
+        sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+        try:
+            if os.path.commonpath([resolved, os.path.realpath(sys_root)]) == os.path.realpath(sys_root):
+                return None
+        except ValueError:
+            pass  # different drives → fine
+    try:
+        os.makedirs(resolved, exist_ok=True)
+    except OSError:
+        return None  # can't create → fall back to OUTPUTS_DIR
+    return resolved
+
+
 class ExpressiveMixin(BaseModel):
     """Optional expressive/quality knobs shared by every longform front door
     (#1208). All optional — an omitted field reproduces today's exact render.
@@ -116,13 +154,16 @@ class ExpressiveMixin(BaseModel):
     # Seamless joins: trim each render's own lead-in/tail, then add deliberate
     # silence between lines (unless a [pause] says otherwise) and at blank
     # lines inside a line. Bounded so a request cannot pad a book with hours
-    # of silence. Send 0 / false for the pre-existing hard joins.
+    # of silence. Trimming is ON by default (omitted → True) so each engine's
+    # padding never stacks into a multi-second mid-audio stall; send ``false``
+    # explicitly to opt back into the pre-existing hard joins (and replay their
+    # legacy cache keys).
     line_gap_ms: int = Field(default=0, ge=0, le=5000)
     # 350, not more: the trim keeps each paragraph's natural decay (~0.3-0.4 s of
     # near-silence), so the HEARD break is gap + decay. Measured on a full chapter
     # against a professional read, 600 put 26 breaks over a second; 300-400 matched.
     paragraph_gap_ms: int = Field(default=0, ge=0, le=5000)
-    trim_edges: bool = False
+    trim_edges: bool | None = Field(default=None)
     num_step: int | None = Field(default=None, ge=1, le=512)
     guidance_scale: float | None = Field(default=None, ge=0.0, le=20.0)
     position_temperature: float | None = Field(default=None, ge=0.0, le=100.0)
@@ -150,7 +191,8 @@ def _expressive_opts(req: "ExpressiveMixin") -> ExpressiveOptions:
         vary_repeats=bool(req.vary_repeats),
         line_gap_ms=int(req.line_gap_ms),
         paragraph_gap_ms=int(req.paragraph_gap_ms),
-        trim_edges=bool(req.trim_edges),
+        # Omitted (None) → trim by default; explicit false keeps legacy joins.
+        trim_edges=True if req.trim_edges is None else bool(req.trim_edges),
     )
 
 
@@ -253,6 +295,11 @@ class AudiobookRequest(ExpressiveMixin):
     # Optional cast map {[voice:NAME] → profile id} for multi-voice books (#1217).
     # Absent/empty reproduces today's exact render + cache keys.
     voice_map: dict[str, str] | None = None
+    # User-chosen absolute output folder (browser clients can't reach the native
+    # folder dialog, so the backend writes the final file here directly).
+    output_dir: str | None = None
+    # User-chosen output file stem (no extension); joined with output_dir.
+    output_file_name: str | None = None
 
 
 def _resolve_voice(profile_id: str | None) -> dict:
@@ -417,6 +464,30 @@ def _map_span_voice(
     if _voice_profile_exists(voice_id):
         return voice_id
     return default_voice
+
+
+def _longform_missing_reference(chapters, default_voice, voice_map) -> str | None:
+    """Why this longform render can't start, else None.
+
+    An engine that only clones (``requires_ref_audio`` — IndexTTS 2.5, M5-TTS,
+    Confucius4, GPT-SoVITS) renders a book with no assigned voice by failing
+    once per chapter, after a model load each time. Resolving the plan's voices
+    here turns that into ONE refusal before any work starts.
+    """
+    from services.tts_backend import (
+        active_backend_id, get_backend_class, missing_reference_message,
+    )
+
+    cls = get_backend_class(active_backend_id())
+    if not getattr(cls, "requires_ref_audio", False):
+        return None
+    tokens: list = [default_voice, *(voice_map or {}).values()]
+    for chapter in chapters:
+        tokens.extend(span.voice_id for span in chapter.spans)
+    for token in tokens:
+        if _resolve_voice(_map_span_voice(token, default_voice, voice_map)).get("ref_audio"):
+            return None
+    return missing_reference_message(cls)
 
 
 def _resolve_default_language(language: str | None, default_voice: str | None) -> str | None:
@@ -960,6 +1031,9 @@ async def audiobook_preview(req: AudiobookPreviewRequest) -> dict:
         raise HTTPException(status_code=400, detail=f"chapter_index out of range (0..{n - 1})")
 
     chapter = plan.chapters[req.chapter_index]
+    refusal = _longform_missing_reference([chapter], req.default_voice, req.voice_map)
+    if refusal:
+        raise HTTPException(status_code=422, detail=refusal)
     cache_dir = os.path.join(OUTPUTS_DIR, LONGFORM_CACHE_SUBDIR)  # shared with _render_longform_sse
     os.makedirs(cache_dir, exist_ok=True)
     resolved_lang = _resolve_default_language(req.language, req.default_voice)
@@ -994,6 +1068,8 @@ async def _render_longform_sse(
     job_type: str = "audiobook",
     job_id: str | None = None,
     resume: bool = False,
+    output_dir: str | None = None,
+    output_file_name: str | None = None,
     is_disconnected: Callable[[], Awaitable[bool]] | None = None,
     on_completed: Callable[[], None] | None = None,
 ):
@@ -1070,6 +1146,13 @@ async def _render_longform_sse(
     if not plan.chapters:
         _retire_failed(job_store, job_id, "nothing to render (no chapters)")
         yield _emit({"type": "error", "error": "nothing to render (no chapters)"})
+        return
+    # An engine with no voice of its own would fail every chapter on its own
+    # missing reference; refuse the whole render once, before any model load.
+    refusal = _longform_missing_reference(plan.chapters, default_voice, voice_map)
+    if refusal:
+        _retire_failed(job_store, job_id, refusal)
+        yield _emit({"type": "error", "error": refusal})
         return
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
@@ -1230,8 +1313,19 @@ async def _render_longform_sse(
         concat_path = os.path.join(work, "concat.txt")
         write_lf_text(concat_path, build_concat_list(chapter_files))
         ext = "mp3" if (fmt or "").lower() == "mp3" else "m4b"
-        out_name = f"{job_type}_{job_id}.{ext}"
-        out_path = os.path.join(OUTPUTS_DIR, out_name)
+        # Resolve the final output location. Browser clients pass an absolute
+        # output_dir + output_file_name; Electron clients still rely on the
+        # OUTPUTS_DIR default and the post-render save dialog.
+        chosen_dir = _resolve_output_dir(output_dir)
+        if chosen_dir is not None:
+            stem = portable_filename(output_file_name or f"{job_type}_{job_id}", default=f"{job_type}_{job_id}")
+            out_name = f"{stem}.{ext}"
+            out_path = os.path.join(chosen_dir, out_name)
+            out_display = out_path  # absolute path for the done event
+        else:
+            out_name = f"{job_type}_{job_id}.{ext}"
+            out_path = os.path.join(OUTPUTS_DIR, out_name)
+            out_display = out_name
 
         # Two-pass loudness master (#28): for a known preset, measure the
         # concatenated program first, then feed the measured values back into the
@@ -1270,7 +1364,7 @@ async def _render_longform_sse(
             except Exception:
                 logger.debug("[%s] previous resume checkpoint cleanup skipped", job_id, exc_info=True)
         total_s = sum(d for _, d in chapters_meta) / 1000.0
-        done = {"type": "done", "output": out_name,
+        done = {"type": "done", "output": out_display,
                 "chapters": len(chapter_files), "duration_s": round(total_s, 2),
                 "cached_chapters": cached_n, "failed_chapters": failed}
         # Say what this render IS, so the library can show more than a filename
@@ -1295,6 +1389,19 @@ async def _render_longform_sse(
                 "measured_i": measured.input_i if measured else None,
             }
         yield _emit(done)
+        # ── Requirement #13: cleanup the per-job work dir on success ──────
+        # Intermediate ffmpeg metadata / concat files are only needed while
+        # the final m4b/mp3 is being assembled. Once it's on disk we can
+        # safely wipe the whole work dir (resume.json was already removed by
+        # clear_manifest above, so nothing worth keeping remains). The shared
+        # chapter cache (cache_dir) is deliberately NOT cleaned — that's the
+        # content-addressed reuse layer across renders, not per-job temp.
+        try:
+            from core.file_cleanup import cleanup_work_dir
+            cleanup_work_dir(work, root=os.path.realpath(OUTPUTS_DIR),
+                             label=f"{job_id}")
+        except Exception:
+            logger.debug("[%s] work dir cleanup skipped", job_id, exc_info=True)
     except (asyncio.CancelledError, GeneratorExit):
         # The response was cancelled (transport dropped mid-render) or its
         # iterator was closed. Neither is an `Exception`, so the handler below
@@ -1317,6 +1424,21 @@ async def _render_longform_sse(
         # Generic message only — don't leak the stack/exception text to the client.
         yield _emit({"type": "error", "error": "render failed (see backend log)"})
     finally:
+        # ── Requirement #13: best-effort cleanup of leftover work dir ──────
+        # Success path wipes the work dir explicitly above. Interrupted /
+        # failed / cancelled paths keep the manifest so the job CAN be resumed,
+        # but we still remove the intermediate mux artifacts (chapters.ffmeta,
+        # concat.txt) that are useless without the full resume context — the
+        # manifest already captures every parameter needed to re-run the mux.
+        try:
+            from core.file_cleanup import safe_rmtree
+            if work and os.path.isdir(work):
+                # Keep resume.json so the interrupted/failed job is still
+                # resumable; delete everything else.
+                safe_rmtree(work, root=os.path.realpath(OUTPUTS_DIR),
+                            keep=["resume.json"], log_errors=False)
+        except Exception:
+            pass  # never let cleanup fail the finally
         voice_lease.release()
 
 
@@ -1358,6 +1480,7 @@ async def audiobook_synthesize(req: AudiobookRequest, request: Request = None):
             loudness=req.loudness, cover_path=req.cover_path, metadata=req.metadata,
             lexicon=req.lexicon, opts=_expressive_opts(req), voice_map=req.voice_map,
             job_type="audiobook",
+            output_dir=req.output_dir, output_file_name=req.output_file_name,
             is_disconnected=request.is_disconnected if request is not None else None,
         ),
         media_type="text/event-stream",
@@ -1393,6 +1516,11 @@ class LongformRenderRequest(ExpressiveMixin):
     lexicon: dict | None = None
     # Cast map {[voice:NAME] → profile id} (#1217); absent/empty = today's render.
     voice_map: dict[str, str] | None = None
+    # User-chosen absolute output folder (browser clients can't reach the native
+    # folder dialog, so the backend writes the final file here directly).
+    output_dir: str | None = None
+    # User-chosen output file stem (no extension); joined with output_dir.
+    output_file_name: str | None = None
 
 
 @router.post("/longform/render")
@@ -1424,6 +1552,7 @@ async def longform_render(req: LongformRenderRequest, request: Request = None):
             loudness=req.loudness, cover_path=req.cover_path, metadata=req.metadata,
             lexicon=req.lexicon, opts=_expressive_opts(req), voice_map=req.voice_map,
             job_type="story",
+            output_dir=req.output_dir, output_file_name=req.output_file_name,
             is_disconnected=request.is_disconnected if request is not None else None,
         ),
         media_type="text/event-stream",
@@ -1452,13 +1581,14 @@ def _chapters_done(job_id: str) -> int:
 
 @router.get("/audiobook/jobs")
 def list_resumable_jobs() -> dict:
-    """List interrupted longform renders that can be resumed — a work dir that
-    still holds a resume manifest (a job left mid-render by a crash/quit). The
-    ids come from scanning the filesystem, so the UI can offer one-click resume."""
+    """List interrupted Stories renders that can be resumed. Interrupted
+    audiobooks are deliberately omitted and cannot be resumed."""
     from core import job_store
 
     out = []
     for e in longform_resume.scan_resumable():
+        if e["job_type"] == "audiobook":
+            continue
         jid = e["job_id"]
         manifest = longform_resume.load_manifest_file(e["manifest_path"]) or {}
         job = job_store.get(jid) or {}
@@ -1476,7 +1606,7 @@ def list_resumable_jobs() -> dict:
 
 @router.post("/audiobook/resume/{job_id}")
 async def resume_longform(job_id: str, request: Request = None):
-    """Resume an interrupted longform render from its persisted manifest. The
+    """Resume an interrupted Stories render from its persisted manifest. The
     already-rendered chapters are content-addressed in the shared cache, so they
     return instantly — only the unrendered chapters synthesize again. Streams the
     same SSE event shape as the original render, under a fresh job_id."""
@@ -1488,7 +1618,7 @@ async def resume_longform(job_id: str, request: Request = None):
     # entry, never to build a path. No request-controlled value reaches a file
     # operation (CodeQL py/path-injection-safe).
     entry = next((e for e in longform_resume.scan_resumable()
-                  if e["job_id"] == job_id), None)
+                  if e["job_id"] == job_id and e["job_type"] != "audiobook"), None)
     if entry is None:
         raise HTTPException(status_code=404, detail="No resumable job for that id")
     manifest = longform_resume.load_manifest_file(entry["manifest_path"])

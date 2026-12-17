@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseSrt, importToText } from './importStory';
+import { markdownToPlainText, parseSrt, importToText } from './importStory';
 
 const SRT = `1
 00:00:01,000 --> 00:00:03,000
@@ -174,5 +174,70 @@ describe('importToText', () => {
       'WEBVTT\n\n00:00:00.160 --> 00:00:02.310 align:start position:0%\nhey<00:00:00.480><c> everyone</c>\n';
     expect(importToText('captions.vtt', vtt)).toBe('hey everyone');
     expect(importToText('captions.VTT', vtt)).toBe('hey everyone');
+  });
+  it('routes .md through the Markdown stripper', () => {
+    expect(importToText('chapter.md', '**Hello** _world_')).toBe('Helloworld');
+    expect(importToText('chapter.MD', '# One\n正文')).toBe('# One\n正文');
+  });
+});
+
+describe('markdownToPlainText', () => {
+  it('drops emphasis markers, underline tags and escape backslashes', () => {
+    expect(
+      markdownToPlainText(
+        '**加粗**、*斜体*、__下划线__、<u>下划线标签</u>、`代码`、~~删除~~、\\*转义\\*',
+      ),
+    ).toBe('加粗、斜体、下划线、下划线标签、代码、删除、*转义*');
+  });
+  it('removes spaces, tabs and other blank characters but keeps line breaks', () => {
+    expect(markdownToPlainText('第一段  文字\t继续\n\u3000\u00a0第二段\u200b文字')).toBe(
+      '第一段文字继续\n第二段文字',
+    );
+  });
+  it('collapses two or more consecutive newlines into one', () => {
+    expect(markdownToPlainText('第一段  文字\n\n\n第二段\r\n\r\n第三段')).toBe(
+      '第一段文字\n第二段\n第三段',
+    );
+  });
+  it('keeps the chapter heading marker so the script still parses', () => {
+    expect(markdownToPlainText('# 第一章   起点')).toBe('# 第一章起点');
+    expect(markdownToPlainText('## 场景')).toBe('场景');
+    expect(markdownToPlainText('#不是标题\n#')).toBe('不是标题\n');
+  });
+  it('reads <br> as a line break and never speaks block markers', () => {
+    expect(markdownToPlainText('> 引用一段<br>换行\n- 列表项\n1. 有序项')).toBe(
+      '引用一段\n换行\n列表项\n有序项',
+    );
+  });
+  it('keeps punctuation untouched and leaves plain text stable', () => {
+    const plain = '# 第一章\n“你好，”他说。\n';
+    expect(markdownToPlainText(plain)).toBe('# 第一章\n“你好，”他说。\n');
+    expect(markdownToPlainText(markdownToPlainText(plain))).toBe(markdownToPlainText(plain));
+  });
+  it('keeps a link label and drops its target, never speaking a bare URL', () => {
+    expect(markdownToPlainText('详见[官网](https://example.com/a_(b))说明')).toBe('详见官网说明');
+    expect(markdownToPlainText('[官网]: https://example.com')).toBe('');
+    expect(markdownToPlainText('见 <https://example.com>')).toBe('见');
+  });
+  it('drops images instead of speaking the file path', () => {
+    expect(markdownToPlainText('![封面图](images/cover.png)正文开始')).toBe('正文开始');
+  });
+  it('strips table structure and its alignment row', () => {
+    expect(markdownToPlainText('| 名称 | 数量 |\n| --- | :---: |\n| 苹果 | 3 |')).toBe(
+      '名称数量\n苹果3',
+    );
+  });
+  it('drops code fences and their info string', () => {
+    expect(markdownToPlainText('```js\nconst a = 1;\n```\n正文')).toBe('\nconsta=1;\n正文');
+  });
+  it('reads block-level HTML as line breaks, not glued text', () => {
+    expect(markdownToPlainText('<div>第一段</div><p>第二段</p>')).toBe('\n第一段\n第二段\n');
+  });
+  it('drops thematic breaks and decodes character references', () => {
+    expect(markdownToPlainText('第一段\n---\n第二段')).toBe('第一段\n第二段');
+    expect(markdownToPlainText('Tom &amp; Jerry&nbsp;&nbsp;来了')).toBe('Tom&Jerry来了');
+  });
+  it('keeps escaped punctuation as the literal text the author wrote', () => {
+    expect(markdownToPlainText('\\*不是斜体\\*、\\|不是表格\\|')).toBe('*不是斜体*、|不是表格|');
   });
 });

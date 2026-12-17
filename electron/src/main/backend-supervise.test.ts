@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({ spawn: vi.fn(), spawnSync: vi.fn() }));
 vi.mock('electron', () => ({ app: { isPackaged: true, getPath: () => '/unused-supervise-test' } }));
 vi.mock('node:child_process', () => ({ spawn: mocks.spawn, spawnSync: mocks.spawnSync }));
 // `availableBackendPort` preflights the preferred port; a clean bind means the
-// managed launch keeps 3900.
+// managed launch keeps 5023.
 vi.mock('node:net', () => ({
   createServer: () => {
     const server = Object.assign(new EventEmitter(), {
@@ -244,7 +244,7 @@ it('reports remote timeouts as uncertain connectivity, not busy', async () => {
   vi.stubEnv('VOICESTUDIO_SKIP_BACKEND', '');
   stubHealth(health);
   const supervisor = new BackendSupervisor();
-  (supervisor as unknown as { remoteUrl: string }).remoteUrl = 'http://remote.example:3900';
+  (supervisor as unknown as { remoteUrl: string }).remoteUrl = 'http://remote.example:5023';
   try {
     await supervisor.start();
     await vi.advanceTimersByTimeAsync(1_000);
@@ -308,7 +308,7 @@ it('resumes supervising a remote after a Retry made while it was down', async ()
   vi.stubEnv('VOICESTUDIO_SKIP_BACKEND', '');
   stubHealth(health);
   const supervisor = new BackendSupervisor();
-  (supervisor as unknown as { remoteUrl: string }).remoteUrl = 'http://remote.example:3900';
+  (supervisor as unknown as { remoteUrl: string }).remoteUrl = 'http://remote.example:5023';
   try {
     await supervisor.start();
     await vi.advanceTimersByTimeAsync(1_000);
@@ -343,7 +343,7 @@ async function remoteSupervisor(health: Health): Promise<BackendSupervisor> {
   vi.stubEnv('VOICESTUDIO_SKIP_BACKEND', '');
   stubHealth(health);
   const supervisor = new BackendSupervisor();
-  (supervisor as unknown as { remoteUrl: string }).remoteUrl = 'http://remote.example:3900';
+  (supervisor as unknown as { remoteUrl: string }).remoteUrl = 'http://remote.example:5023';
   return supervisor;
 }
 

@@ -4,7 +4,7 @@ For an application backend consuming a pinned, private VoiceStudio deployment,
 start with the [production private API pattern](production-private-api.md).
 
 VoiceStudio's backend is **loopback-only and unauthenticated by default** — a
-script running on the same machine as `http://localhost:3900` needs no key, no
+script running on the same machine as `http://localhost:5023` needs no key, no
 PIN, no header. Everything on this page only matters once you reach the backend
 from **another device** (a phone on your LAN, a laptop over Tailscale, a client
 behind a reverse proxy).
@@ -53,7 +53,7 @@ present it. Supply it any one of three ways:
 
 ```bash
 # From another device on the LAN — with the PIN
-curl http://<host>:3900/v1/audio/voices \
+curl http://<host>:5023/v1/audio/voices \
   -H "X-OmniVoice-Pin: 123456"
 ```
 
@@ -98,7 +98,7 @@ short-lived administrator session and never stores the master. Set it on the
 ```bash
 # Generate a strong key and start the backend with it
 export OMNIVOICE_API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
-uv run uvicorn backend.main:app --host 0.0.0.0 --port 3900
+uv run uvicorn backend.main:app --host 0.0.0.0 --port 5023
 # Docker: pass -e OMNIVOICE_API_KEY=…
 ```
 
@@ -117,7 +117,7 @@ compatibility accepts:
 ```bash
 # Prefer an encrypted transport (Tailscale Serve / TLS) for a real key; plain
 # http:// on an untrusted network exposes the Bearer token on the wire.
-curl https://gpu-box:3900/v1/audio/speech \
+curl https://gpu-box:5023/v1/audio/speech \
   -H "Authorization: Bearer $OMNIVOICE_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"tts-1","voice":"alloy","input":"Hello from a keyed backend.","response_format":"wav"}' \
@@ -129,7 +129,7 @@ curl https://gpu-box:3900/v1/audio/speech \
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="https://gpu-box:3900/v1",
+    base_url="https://gpu-box:5023/v1",
     api_key="<your OMNIVOICE_API_KEY>",   # must match OMNIVOICE_API_KEY on the backend
 )                                          # (any string works ONLY when no key is set — the loopback default)
 audio = client.audio.speech.create(
@@ -207,7 +207,7 @@ to the ambient-cookie CSRF check.
 
 ## Dictation WebSocket
 
-The live-dictation stream at **`ws://<host>:3900/ws/transcribe`** carries its
+The live-dictation stream at **`ws://<host>:5023/ws/transcribe`** carries its
 own inline guard (`backend/api/routers/capture_ws.py`) *in addition to* the
 API-key middleware. A non-loopback client reaches it only if it is **either**:
 
@@ -216,7 +216,7 @@ API-key middleware. A non-loopback client reaches it only if it is **either**:
   legacy `ov_key`/`?api_key=` transport.
 
 ```
-ws://gpu-box:3900/ws/transcribe?api_key=<key>
+ws://gpu-box:5023/ws/transcribe?api_key=<key>
 ```
 
 That URL form is retained for non-browser compatibility only. The first-party
@@ -281,7 +281,7 @@ network reaches them from another machine.
 
 In **server mode** (`OMNIVOICE_SERVER_MODE=1`, the Docker image) the loopback
 origin is unenforceable — NAT rewrites the source and even a
-`-p 127.0.0.1:3900:3900` mapping looks non-loopback — so the true-loopback
+`-p 127.0.0.1:5023:5023` mapping looks non-loopback — so the true-loopback
 requirement is dropped (issue #261, else the operator is 403'd out of their own
 `/system/*`). It is replaced by a **credential rule**, not removed:
 
@@ -329,7 +329,7 @@ different origin than the backend hits a separate wall first: CORS. The
 backend's allow-list defaults to loopback + the desktop origin only
 (`http://localhost:<ui-port>`, `http://127.0.0.1:<ui-port>`,
 `app://voicestudio`), so opening a dev/source UI via
-a LAN IP (e.g. `http://192.168.1.159:3901` talking to `…:3900`) blocks every
+a LAN IP (e.g. `http://192.168.1.159:3901` talking to `…:5023`) blocks every
 request with *"Missing Header: Access-Control-Allow-Origin"* — regardless of
 `OMNIVOICE_SERVER_MODE` or `OMNIVOICE_TRUSTED_NETWORKS`, neither of which
 touches CORS (#1348).
@@ -410,7 +410,7 @@ traffic in **every** configuration, loopback included:
   UI shell, its assets and the session exchange are not host-checked either,
   so a remote UI on any host name can still load and sign in. To reach the
   backend by another name without a credential — a reverse proxy that keeps
-  the original `Host`, or a Docker host opened as `http://nas.lan:3900` — list
+  the original `Host`, or a Docker host opened as `http://nas.lan:5023` — list
   it:
 
 ```bash

@@ -1,7 +1,7 @@
 # Production private API service
 
 For a private application backend calling VoiceStudio, run the versioned Docker
-image as an internal service. Do not expose port 3900 directly to the public
+image as an internal service. Do not expose port 5023 directly to the public
 internet.
 
 ## Recommended baseline
@@ -15,12 +15,12 @@ services:
       OMNIVOICE_API_KEY: ${OMNIVOICE_API_KEY:?set a long random key}
       OMNIVOICE_DATA_DIR: /app/omnivoice_data
     ports:
-      - "127.0.0.1:3900:3900"
+      - "127.0.0.1:5023:5023"
     volumes:
       - voicestudio-data:/app/omnivoice_data
       - voicestudio-models:/app/omnivoice_data/huggingface
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:3900/health"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:5023/health"]
       interval: 30s
       timeout: 5s
       retries: 5
@@ -52,7 +52,7 @@ Prefer a private container network with no published VoiceStudio port when the
 calling backend runs in the same Compose or Kubernetes deployment. Otherwise,
 keep the published port on `127.0.0.1` when a reverse proxy runs on the same
 host. For cross-host access through Tailscale or another encrypted overlay,
-publish port 3900 only on the host's private-overlay address, or attach both
+publish port 5023 only on the host's private-overlay address, or attach both
 services to a private container network, and restrict it with the host firewall.
 Plain HTTP is appropriate only across loopback or an isolated container
 network; a Bearer key must not cross a host or network in plaintext. The

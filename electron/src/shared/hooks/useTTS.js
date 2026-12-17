@@ -236,7 +236,7 @@ export default function useTTS({ selectedProfile, setSelectedProfile, loadHistor
       // error; this abort only catches a backend gone silent, so it outlasts
       // the backend's longest legitimate budget (see generateBudget.ts).
       const ac = new AbortController();
-      abortTimer = setTimeout(() => ac.abort(), generateAbortMs(text.length));
+      abortTimer = setTimeout(() => ac.abort(), generateAbortMs());
 
       // #1330 — one voice for both delivery paths. A dropped chunk is not an
       // error (the audio is real), so it is a persistent-ish warning toast

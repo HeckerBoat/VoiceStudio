@@ -1,4 +1,4 @@
-﻿import { chromium } from 'playwright';
+import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
@@ -55,6 +55,6 @@ try {
   await page.screenshot({ path });
   console.log('Real preset comparison and exclusive Vidstack playback passed. ' + path);
 } finally {
-  for (const id of takes) await page.request.delete('http://127.0.0.1:3900/history/' + id);
+  for (const id of takes) await page.request.delete('http://127.0.0.1:5023/history/' + id);
   await browser.close();
 }

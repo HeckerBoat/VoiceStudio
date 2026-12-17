@@ -121,6 +121,10 @@ _BASE_SCHEMA = """
         project_id TEXT,
         status TEXT NOT NULL,
         created_at REAL NOT NULL,
+        -- Wall-clock epoch seconds when the worker actually started the job.
+        -- The task queue's elapsed-time display adopts this after a reload so
+        -- the UI shows the backend's real run clock, not a local guess.
+        started_at REAL,
         updated_at REAL NOT NULL,
         finished_at REAL,
         error TEXT,

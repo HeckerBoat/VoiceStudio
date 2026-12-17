@@ -16,12 +16,12 @@ afterEach(() => {
 describe('generate budget', () => {
   it('outlasts budgets an operator raised on the backend', () => {
     const queueWait = BACKEND_GENERATE_BUDGET_S.queueWait + 3_600;
-    expect(generateAbortMs(0, { queueWait })).toBe(generateAbortMs(0) + 3_600_000);
+    expect(generateAbortMs({ queueWait })).toBe(generateAbortMs() + 3_600_000);
   });
 
   it('never drops below the built-in defaults or trusts malformed values', () => {
-    expect(generateAbortMs(0, { queueWait: 1, modelLoad: 'x', executionBase: Number.NaN })).toBe(
-      generateAbortMs(0),
+    expect(generateAbortMs({ queueWait: 1, modelLoad: 'x', executionBase: Number.NaN })).toBe(
+      generateAbortMs(),
     );
   });
 

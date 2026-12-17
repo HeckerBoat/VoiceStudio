@@ -14,15 +14,12 @@ import { runRendererTask } from '@/lib/global-error-recovery';
 import { SponsorInquiry } from './sponsor-inquiry';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/popover';
-import palashAvatar from '../../../../../public/social/palash.png';
-import studioAvatar from '../../../../../public/social/voicestudio.jpg';
 import githubSponsorsLogo from '../../../../../public/social/githubsponsors.svg';
 import kofiLogo from '../../../../../public/social/kofi.svg';
 import paypalLogo from '../../../../../public/social/paypal.svg';
 import githubLogo from '../../../../../public/social/github.svg';
-import discordLogo from '../../../../../public/social/discord.svg';
 import { getBridge } from '@/components/bridge';
-import { DISCORD_URL, REPO_URL, X_URL } from '@shared/utils/contactLinks';
+import { REPO_URL } from '@shared/utils/contactLinks';
 import { GITHUB_SPONSORS_URL, KOFI_URL, PAYPAL_URL } from '@shared/utils/donateLinks';
 import './sponsor-footer.css';
 
@@ -112,7 +109,6 @@ export function SponsorFooter() {
         <div className="sponsor-footer-links">
           {[
             { label: t('contact.website'), href: 'https://voicestudio.sh', Icon: GlobeIcon },
-            { label: t('support.join_discord'), href: DISCORD_URL, logo: discordLogo },
           ].map(
             ({ label, href, Icon, logo }) => (
               <Tooltip key={href}>
@@ -145,75 +141,6 @@ export function SponsorFooter() {
               </Tooltip>
             ),
           )}
-          <Popover>
-            <PopoverTrigger
-              openOnHover
-              delay={180}
-              closeDelay={250}
-              render={
-                <button
-                  type="button"
-                  className="sponsor-footer-pro"
-                  aria-label={t('contact.follow_cta')}
-                />
-              }
-            >
-              <svg viewBox="0 0 24 24" fill="currentColor" className="size-3.5" aria-hidden="true">
-                <path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3L12 14.6 5.5 22H2.3l8.2-9.4L.8 2h6.5l5.1 6.8L18.9 2Zm-1.1 18h1.7L6.4 3.9H4.6L17.8 20Z" />
-              </svg>
-            </PopoverTrigger>
-            <PopoverContent
-              side="top"
-              align="end"
-              className="sponsor-follow-popup"
-              aria-label={t('contact.follow_cta')}
-            >
-              <p className="sponsor-follow-heading sponsor-follow-heading--warm">
-                <HeartIcon aria-hidden="true" className="size-3.5 shrink-0" />
-                <span>{t('contact.support_follow_title')}</span>
-              </p>
-              <div className="sponsor-follow-list">
-                {[
-                  { name: 'Palash', handle: 'idebpalash', href: X_URL, avatar: palashAvatar },
-                  {
-                    name: 'VoiceStudio',
-                    handle: 'voicestudiosh',
-                    href: 'https://x.com/voicestudiosh',
-                    avatar: studioAvatar,
-                  },
-                ].map(({ name, handle, href, avatar }) => (
-                  <a
-                    key={handle}
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="sponsor-follow-card"
-                    data-profile={handle}
-                    aria-label={`${t('contact.follow_cta')} · @${handle}`}
-                    onClick={(event) => {
-                      const bridge = getBridge();
-                      if (!bridge) return;
-                      event.preventDefault();
-                      runRendererTask('Open X profile', () => bridge.files.openExternal(href));
-                    }}
-                  >
-                    <img
-                      src={avatar}
-                      alt=""
-                      width={56}
-                      height={56}
-                      className="sponsor-follow-avatar"
-                    />
-                    <span className="sponsor-follow-cta">{t('contact.follow_cta')}</span>
-                    <span className="sponsor-follow-identity">
-                      <span className="block text-sm font-semibold">{name}</span>
-                      <span className="block text-xs text-muted-foreground">@{handle}</span>
-                    </span>
-                  </a>
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
           <Popover>
             <PopoverTrigger
               openOnHover

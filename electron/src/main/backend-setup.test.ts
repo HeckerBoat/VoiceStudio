@@ -134,13 +134,13 @@ it('publishes packaged startup preflight failures instead of rejecting startup',
 });
 
 it('passes a live nested-operation drain descriptor to POSIX managed backends', () => {
-  const linux = managedBackendSpawnOptions(3900, 'auto', 'linux');
+  const linux = managedBackendSpawnOptions(5023, 'auto', 'linux');
   expect(linux.drainFd).toBe(3);
   expect(linux.stdio).toEqual(['pipe', 'pipe', 'pipe', 'pipe']);
   expect(linux.env.OMNIVOICE_DESKTOP_CONTAINED).toBe('1');
   expect(linux.env.OMNIVOICE_DESKTOP_DRAIN_FD).toBe('3');
 
-  const windows = managedBackendSpawnOptions(3900, 'auto', 'win32');
+  const windows = managedBackendSpawnOptions(5023, 'auto', 'win32');
   expect(windows.drainFd).toBeNull();
   expect(windows.stdio).toEqual(['pipe', 'pipe', 'pipe']);
   expect(windows.env.OMNIVOICE_DESKTOP_DRAIN_FD).toBeUndefined();
@@ -149,7 +149,7 @@ it('passes a live nested-operation drain descriptor to POSIX managed backends', 
 it('passes the packaged analytics destination to its managed backend', () => {
   vi.stubGlobal('__POSTHOG_PROJECT_TOKEN__', 'publishable-test-key');
   vi.stubGlobal('__POSTHOG_HOST__', 'https://us.i.posthog.com');
-  const { env } = managedBackendSpawnOptions(3900);
+  const { env } = managedBackendSpawnOptions(5023);
   expect(env.POSTHOG_PROJECT_TOKEN).toBe('publishable-test-key');
   expect(env.POSTHOG_HOST).toBe('https://us.i.posthog.com');
 });
@@ -593,7 +593,7 @@ it('hands the located uv to the backend so sidecar preflight can find it', () =>
   vi.stubEnv('OMNIVOICE_BUNDLED_UV', '');
   const uv = stubUvOnPath();
 
-  const { env } = managedBackendSpawnOptions(3900);
+  const { env } = managedBackendSpawnOptions(5023);
 
   expect(env.OMNIVOICE_BUNDLED_UV).toBe(uv);
 });
@@ -605,7 +605,7 @@ it.runIf(process.platform !== 'win32')(
     const uv = stubUvOnPath();
     chmodSync(uv, 0o600);
 
-    const { env } = managedBackendSpawnOptions(3900);
+    const { env } = managedBackendSpawnOptions(5023);
 
     expect(env.OMNIVOICE_BUNDLED_UV).not.toBe(uv);
   },
@@ -615,7 +615,7 @@ it('never overrides a uv the user pinned themselves', () => {
   vi.stubEnv('OMNIVOICE_BUNDLED_UV', '/pinned/uv');
   stubUvOnPath();
 
-  const { env } = managedBackendSpawnOptions(3900);
+  const { env } = managedBackendSpawnOptions(5023);
 
   expect(env.OMNIVOICE_BUNDLED_UV).toBe('/pinned/uv');
 });
@@ -627,7 +627,7 @@ it('only ever names a uv that is really there', () => {
   // point — that it never names one it cannot stand behind, is.
   vi.stubEnv('OMNIVOICE_BUNDLED_UV', '');
 
-  const { env } = managedBackendSpawnOptions(3900);
+  const { env } = managedBackendSpawnOptions(5023);
 
   if (env.OMNIVOICE_BUNDLED_UV !== undefined) {
     expect(env.OMNIVOICE_BUNDLED_UV).not.toBe('');
@@ -654,7 +654,7 @@ it('serves LAN devices the web UI packaged with this app version', () => {
   vi.stubEnv('OMNIVOICE_FRONTEND_DIST', '');
   stubResourcesPath(join('/opt', 'VoiceStudio', 'resources'));
 
-  const { env } = managedBackendSpawnOptions(3900);
+  const { env } = managedBackendSpawnOptions(5023);
 
   expect(env.OMNIVOICE_FRONTEND_DIST).toBe(
     join('/opt', 'VoiceStudio', 'resources', 'frontend', 'dist'),
@@ -666,7 +666,7 @@ it('keeps a web UI directory the user pinned themselves', () => {
   vi.stubEnv('OMNIVOICE_FRONTEND_DIST', '/custom/web');
   stubResourcesPath(join('/opt', 'VoiceStudio', 'resources'));
 
-  expect(managedBackendSpawnOptions(3900).env.OMNIVOICE_FRONTEND_DIST).toBe('/custom/web');
+  expect(managedBackendSpawnOptions(5023).env.OMNIVOICE_FRONTEND_DIST).toBe('/custom/web');
 });
 
 it('exposes the current process signal separately from the durable crash journal', async () => {

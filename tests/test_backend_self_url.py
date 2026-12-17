@@ -6,10 +6,10 @@ import pytest
 
 
 @pytest.mark.parametrize("env,expected", [
-    ({}, "http://127.0.0.1:3900"),
+    ({}, "http://127.0.0.1:5023"),
     ({"OMNIVOICE_PORT": "3912"}, "http://127.0.0.1:3912"),
     ({"OMNIVOICE_PORT": "3912", "OMNIVOICE_BIND_HOST": "0.0.0.0"}, "http://127.0.0.1:3912"),
-    ({"OMNIVOICE_BIND_HOST": "::"}, "http://[::1]:3900"),
+    ({"OMNIVOICE_BIND_HOST": "::"}, "http://[::1]:5023"),
     ({"OMNIVOICE_BIND_HOST": "192.168.1.5", "OMNIVOICE_PORT": "4000"}, "http://192.168.1.5:4000"),
     ({"OMNIVOICE_API_URL": "https://proxy.example/vs/", "OMNIVOICE_PORT": "4000"},
      "https://proxy.example/vs"),
@@ -25,7 +25,7 @@ def test_backend_self_url(monkeypatch, env, expected):
 
 
 @pytest.mark.parametrize("env,expected", [
-    ({}, "http://127.0.0.1:3900"),
+    ({}, "http://127.0.0.1:5023"),
     ({"OMNIVOICE_HOST": "10.0.0.2", "OMNIVOICE_PORT": "3912"}, "http://10.0.0.2:3912"),
     # A remote backend behind a TLS proxy with a path prefix (exported by the
     # Integrations → Model Context Protocol card) keeps scheme and prefix.
@@ -58,9 +58,9 @@ def test_no_backend_module_hard_codes_the_default_port():
 
 @pytest.mark.parametrize("url,sent", [
     ("http://127.0.0.1:3912", True),
-    ("http://[::1]:3900", True),
+    ("http://[::1]:5023", True),
     ("https://gpu.example/voicestudio", True),
-    ("http://192.168.1.5:3900", False),  # plain http off-host: never leak the key
+    ("http://192.168.1.5:5023", False),  # plain http off-host: never leak the key
 ])
 def test_api_key_only_travels_over_https_or_loopback(monkeypatch, url, sent):
     from mcp_shim.__main__ import _credentials_allowed

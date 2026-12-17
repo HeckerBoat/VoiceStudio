@@ -2,7 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  socketUrl: vi.fn().mockResolvedValue('ws://127.0.0.1:3900/ws/tts'),
+  socketUrl: vi.fn().mockResolvedValue('ws://127.0.0.1:5023/ws/tts'),
   append: vi.fn(),
   finalize: vi.fn(),
   fail: vi.fn(),

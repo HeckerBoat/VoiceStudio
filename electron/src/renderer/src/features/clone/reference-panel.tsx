@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { WaveformPlayer } from '@/components/waveform-player';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -39,6 +40,35 @@ interface SaveProfileFormProps {
   onDone: () => void;
 }
 
+/**
+ * Default save-configuration name: the uploaded audio's file name without its
+ * extension. Recordings are produced in-app as `recording.*`, so they keep an
+ * empty name instead of pre-filling that placeholder word.
+ */
+export function defaultProfileName(fileName: string): string {
+  const stem = fileName.replace(/\.[^.]+$/, '').trim();
+  return /^recording$/i.test(stem) ? '' : stem;
+}
+
+/**
+ * Resolve a save-configuration name that does not collide with any existing
+ * profile name. When `name` is already taken, append `_1`, `_2`, … (or
+ * increment an existing `_N` suffix) until an unused name is found. Comparison
+ * is case-insensitive so "Voice" and "voice" are treated as the same name.
+ */
+export function nextAvailableProfileName(name: string, existing: string[]): string {
+  const taken = new Set(existing.map((n) => n.toLowerCase()));
+  if (!taken.has(name.toLowerCase())) return name;
+  const match = name.match(/^(.*)_(\d+)$/);
+  const base = match ? match[1] : name;
+  const start = match ? parseInt(match[2], 10) + 1 : 1;
+  for (let i = start; i < 10000; i++) {
+    const candidate = `${base}_${i}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${base}_${Date.now()}`;
+}
+
 export function SaveProfileForm({
   file,
   onDone,
@@ -51,6 +81,7 @@ export function SaveProfileForm({
   const instruct = useCloneSetting('instruct');
   const language = useCloneSetting('language');
   const create = useCreateCloneProfile();
+  const profiles = useProfiles();
   const [image, setImage] = useState<File>();
   const [imageUrl, setImageUrl] = useState<string>();
   useEffect(() => {
@@ -66,12 +97,24 @@ export function SaveProfileForm({
   const errorId = useId();
 
   const form = useForm({
-    defaultValues: { name: '' },
+    defaultValues: { name: defaultProfileName(file.name) },
     onSubmit: async ({ value }) => {
       if (transcribing || create.isPending) return;
+      const trimmedName = value.name.trim();
+      // If the chosen name collides with an existing voice profile, auto-pick
+      // the next free name (appending/incrementing a `_N` suffix), fill it
+      // back into the field, and abort the save so the user can review it and
+      // click Save again.
+      const existingNames = (profiles.data ?? []).map((p) => p.name);
+      if (existingNames.some((n) => n.toLowerCase() === trimmedName.toLowerCase())) {
+        const newName = nextAvailableProfileName(trimmedName, existingNames);
+        form.setFieldValue('name', newName);
+        toast.info(t('clone.name_conflict_renamed', { name: trimmedName, newName }));
+        return;
+      }
       try {
         const created = await create.mutateAsync({
-          name: value.name.trim(),
+          name: trimmedName,
           image,
           refAudio: file,
           refAudioName: file.name,
@@ -388,6 +431,7 @@ export function ReferencePanel({
         {file && !hideSave ? (
           saving ? (
             <SaveProfileForm
+              key={`${file.name}:${file.lastModified}`}
               file={file}
               transcribing={transcription?.state === 'busy'}
               onDone={() => setSaving(false)}

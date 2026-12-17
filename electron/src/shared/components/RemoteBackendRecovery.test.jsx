@@ -26,13 +26,13 @@ describe('RemoteBackendRecovery', () => {
   });
 
   it('clears the remote URL and API key before reloading locally', async () => {
-    localStorage.setItem('ov_backend_url', 'https://gpu-box:3900');
+    localStorage.setItem('ov_backend_url', 'https://gpu-box:5023');
     localStorage.setItem('ov_api_key', 'secret');
     localStorage.setItem('ov_admin_session', 'session');
     const reload = vi.fn();
     render(
       <RemoteBackendRecovery
-        failure={{ ok: false, kind: 'tls', target: 'https://gpu-box:3900' }}
+        failure={{ ok: false, kind: 'tls', target: 'https://gpu-box:5023' }}
         onRetry={vi.fn()}
         onOpenSettings={vi.fn()}
         reload={reload}

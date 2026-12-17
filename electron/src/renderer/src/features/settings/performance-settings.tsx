@@ -10,12 +10,11 @@ import { GpuAcceleration } from './gpu-acceleration';
 import { SystemPreflight } from './system-preflight';
 import { PerformanceProfile } from '@/components/performance-profile';
 import { familyIcons, modelFamilies } from './model-family';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { apiJson, describeError } from '@/lib/api/client';
 import { useAppActivities } from '@/lib/app-activity';
@@ -44,10 +43,6 @@ interface SystemInfo {
   platform: string;
   arch: string;
   python: string;
-  generate_timeout_s: number;
-  cpu_generate_timeout_s: number;
-  generate_timeout_shadowed: boolean;
-  cpu_generate_timeout_shadowed: boolean;
 }
 
 interface HardwareState {
@@ -135,21 +130,6 @@ export function PerformanceSettings() {
       <GpuAcceleration />
       <CompileSetting />
       <MemoryManagement />
-      <SettingsSection icon={CpuIcon} title={t('settings.generate_budget_title')}>
-        <p className="p-4 text-sm text-muted-foreground">{t('settings.generate_budget_desc')}</p>
-        <BudgetRow
-          kind="gpu"
-          envKey="OMNIVOICE_GENERATE_TIMEOUT_S"
-          current={info.data?.generate_timeout_s}
-          shadowed={!!info.data?.generate_timeout_shadowed}
-        />
-        <BudgetRow
-          kind="cpu"
-          envKey="OMNIVOICE_CPU_GENERATE_TIMEOUT_S"
-          current={info.data?.cpu_generate_timeout_s}
-          shadowed={!!info.data?.cpu_generate_timeout_shadowed}
-        />
-      </SettingsSection>
       <SettingsSection icon={CpuIcon} title={t('engineSidebar.localDevice')} contentVariant="cards">
         <SettingsRow
           className="min-h-32"
@@ -443,9 +423,7 @@ function OffloadAfterGeneration() {
         />
       </SettingsRow>
       {state?.env_pinned && (
-        <p className="p-4 text-sm text-muted-foreground">
-          {t('settings.generate_timeout_shadowed_note')}
-        </p>
+        <p className="p-4 text-sm text-muted-foreground">{t('settings.env_pinned_note')}</p>
       )}
       {(action.error || query.isError) && <ErrorRow retry={() => void query.refetch()} />}
     </>
@@ -561,9 +539,7 @@ function ComputeDevice() {
         </p>
       )}
       {cuda?.env_pinned && (
-        <p className="p-4 text-sm text-muted-foreground">
-          {t('settings.generate_timeout_shadowed_note')}
-        </p>
+        <p className="p-4 text-sm text-muted-foreground">{t('settings.env_pinned_note')}</p>
       )}
       {cuda?.restart_required && (
         <p role="status" className="p-4 text-sm text-muted-foreground">
@@ -632,85 +608,4 @@ function CompileSetting() {
     </SettingsSection>
   );
 }
-function BudgetRow({
-  kind,
-  envKey,
-  current,
-  shadowed,
-}: {
-  kind: 'gpu' | 'cpu';
-  envKey: string;
-  current?: number;
-  shadowed: boolean;
-}) {
-  const { t } = useTranslation();
-  const action = useSettingsAction();
-  const dirty = useRef(false);
-  const [value, setValue] = useState('');
-  const [saveShadowed, setSaveShadowed] = useState(false);
-  useEffect(() => {
-    if (!dirty.current && current != null) setValue(String(current));
-  }, [current]);
-  const overridden = shadowed || saveShadowed;
-  const number = Number(value);
-  const valid = Number.isFinite(number) && number > 0 && number <= 21600;
-  const save = () =>
-    action.run(async () => {
-      const result = await apiJson<{ shadowed?: boolean }>('/system/set-env', {
-        method: 'POST',
-        body: JSON.stringify({ key: envKey, value: String(number) }),
-      });
-      setSaveShadowed(!!result.shadowed);
-    });
-  return (
-    <div>
-      <SettingsRow
-        id={'budget-' + kind}
-        title={t('settings.generate_timeout_' + kind)}
-        description={t('settings.generate_timeout_' + kind + '_note')}
-      >
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (valid) void save();
-          }}
-        >
-          <Input
-            className="w-28 tabular-nums"
-            type="number"
-            min="0.001"
-            max="21600"
-            step="any"
-            aria-label={t('settings.generate_timeout_' + kind)}
-            value={value}
-            disabled={action.busy || current == null}
-            onChange={(event) => {
-              dirty.current = true;
-              setValue(event.target.value);
-              action.reset();
-            }}
-          />
-          <Button type="submit" size="sm" disabled={action.busy || !valid || current == null}>
-            {t('common.save')}
-          </Button>
-        </form>
-      </SettingsRow>
-      <p
-        role={action.saved ? 'status' : undefined}
-        className="px-4 pb-3 text-xs text-muted-foreground"
-      >
-        {t(
-          overridden
-            ? 'settings.generate_timeout_shadowed_note'
-            : 'settings.compute_device_restart',
-        )}
-      </p>
-      {action.error && (
-        <p role="alert" className="px-4 pb-3 text-sm text-destructive">
-          {t('common.error')}
-        </p>
-      )}
-    </div>
-  );
-}
+

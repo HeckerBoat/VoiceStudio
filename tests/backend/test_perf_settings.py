@@ -209,3 +209,34 @@ def test_no_env_injection_when_disabled(monkeypatch, tmp_path):
         monkeypatch.delenv(_name, raising=False)
     env = engine_env.build_engine_env(base_env={})
     assert "TORCH_COMPILE_DISABLE" not in env
+
+
+def test_engine_env_forces_utf8_mode(monkeypatch, tmp_path):
+    """Engine subprocesses run in UTF-8 mode, not the host ANSI code page.
+
+    Chinese/Japanese Windows defaults a child interpreter's stdio *and*
+    default-encoded ``open()`` to cp936/cp932, so an engine printing or writing
+    user text with a character outside that code page (U+2011 in a narration
+    script) died with ``UnicodeEncodeError: 'gbk' codec can't encode character``.
+    """
+    from huggingface_hub import constants
+    monkeypatch.setattr(constants, "HF_TOKEN_PATH", str(tmp_path / "hf-token"))
+    monkeypatch.setattr(constants, "HF_STORED_TOKENS_PATH", str(tmp_path / "stored_tokens"))
+    monkeypatch.setenv("HF_TOKEN_PATH", str(tmp_path / "hf-token"))
+    monkeypatch.setenv("OMNIVOICE_DATA_DIR", str(tmp_path))
+    for mod in list(sys.modules):
+        if mod == "core" or mod.startswith("core.") or mod == "services" or mod.startswith("services."):
+            del sys.modules[mod]
+    from core import db as _db
+    _db.init_db()
+
+    from services import engine_env, token_resolver
+    monkeypatch.setattr(token_resolver, "resolve", lambda **kw: None)
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    monkeypatch.delenv("PYTHONUTF8", raising=False)
+    assert engine_env.build_engine_env(base_env={})["PYTHONUTF8"] == "1"
+
+    # An explicit user setting in the inherited env wins over the default.
+    monkeypatch.setenv("PYTHONUTF8", "0")
+    assert engine_env.build_engine_env()["PYTHONUTF8"] == "0"

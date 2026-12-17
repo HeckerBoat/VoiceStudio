@@ -324,8 +324,22 @@ if _json_logs:
 # Not attached under _disable_file_log to keep CI/headless tests quiet.
 if not os.environ.get("OMNIVOICE_DISABLE_FILE_LOG"):
     from core.config import (
+        CRASH_LOG_PATH,
         LOG_PATH as _LOG_PATH,
     )  # local import — avoids circular import at module top
+
+    # Clear the previous run's logs on every startup so they only reflect this process.
+    try:
+        with open(_LOG_PATH, "w", encoding="utf-8"):
+            pass
+        for _i in range(1, 4):
+            _rotated = f"{_LOG_PATH}.{_i}"
+            if os.path.exists(_rotated):
+                os.remove(_rotated)
+        if os.path.exists(CRASH_LOG_PATH):
+            os.remove(CRASH_LOG_PATH)
+    except OSError as _e:
+        logging.getLogger("omnivoice.api").warning("Could not clear log files: %s", _e)
 
     try:
         _file_handler = _WindowsSafeRotatingFileHandler(
@@ -737,12 +751,14 @@ def _phase_a_build_inner() -> None:
         pronunciation,  # Expressive-TTS Spec 01: user pronunciation dictionary
         settings as settings_router,  # Phase 1 AUTH-03: HF token save/clear/state
         media_tools as media_tools_router,  # Audio tools: ffmpeg/ffprobe/yt-dlp
+        output_files,  # Task queue: named output copies, zip download, delete
         auth as auth_router,
         voice_convert,  # Studio Convert: speech-to-speech via ASR → TTS
     )
     from api.routers import mcp_bindings as _mcp_bindings_router  # noqa: E402
     from api.routers import telephony_twilio as _telephony_twilio_router  # noqa: E402
     from api.routers import calls as _calls_router  # noqa: E402
+    from api.routers import synthesis_jobs as _synthesis_jobs_router  # noqa: E402
     _router_modules.extend([
         system, profiles, profile_images, exports, generation, voice_convert, dub_core, dub_generate,
         dub_export, dub_translate, projects, glossary, engines, tools,
@@ -750,8 +766,8 @@ def _phase_a_build_inner() -> None:
         batch, watermark, events, capture, capture_ws, speech_platform, dictation,
         openai_compat, tts_stream, marketplace, personas, sonitranslate,
         audiobook, longform_jobs, pronunciation, settings_router,
-        media_tools_router, auth_router, _mcp_bindings_router,
-        _telephony_twilio_router, _calls_router,
+        media_tools_router, output_files, auth_router, _mcp_bindings_router,
+        _telephony_twilio_router, _calls_router, _synthesis_jobs_router,
     ])
     # Download-acceleration state, once, for triage-from-logs (FDL-03).
     try:
@@ -877,6 +893,11 @@ async def _deferred_startup(app: FastAPI) -> None:
     one beat for a last /startup/progress poll to capture the failed step,
     then a hard exit — the run sentinel stays uncleared so the next run
     attributes it (#1164)."""
+    _external_host = os.environ.get("OMNIVOICE_EXTERNAL_HOST", "100.93.80.112").strip()
+    print(
+        f"对外提供服务 socket: {_external_host}:{network_share.backend_port()}",
+        flush=True,
+    )
     try:
         loop = asyncio.get_running_loop()
         # Mark the build as started BEFORE submission: an executor callable
@@ -1800,6 +1821,42 @@ def _backend_marker_value() -> str:
         return "unknown"
 
 
+class SpaAssetCacheMiddleware:
+    """Browser caching policy for the served SPA.
+
+    Vite content-hashes every file under /assets/, so a cached body can never
+    go stale: `immutable` lets the browser skip the ~60 per-launch conditional
+    revalidation round trips StaticFiles' ETags otherwise force before first
+    paint — cheap on loopback, but seconds of latency for LAN/remote clients
+    (the same access path the share-PIN features target). index.html
+    references the hashes, so it must keep revalidating: `no-cache`
+    (revalidate every time) rather than `no-store`, keeping back/forward
+    navigations instant. Pure ASGI, same no-buffering pattern as the gates.
+    """
+
+    _IMMUTABLE_PREFIX = "/assets/"
+    _NO_CACHE_PATHS = frozenset({"/", "/index.html"})
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+
+        async def send_with_cache_policy(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                if path.startswith(self._IMMUTABLE_PREFIX):
+                    headers["cache-control"] = "public, max-age=31536000, immutable"
+                elif path in self._NO_CACHE_PATHS:
+                    headers["cache-control"] = "no-cache"
+            await send(message)
+
+        return await self.app(scope, receive, send_with_cache_policy)
+
+
 class BearerKeyMiddleware:
     """When OMNIVOICE_API_KEY is set, non-loopback clients must present it on
     every HTTP + WebSocket request. Durable API-key transports remain compatible;
@@ -1926,6 +1983,10 @@ app.add_middleware(
 # preflights and gate-generated 401s retain the browser contract. The marker's
 # absence lets a client conclude that the responder is not VoiceStudio (#1385).
 app.add_middleware(BackendMarkerMiddleware)
+
+# Outermost cache policy for the served SPA: hashed /assets/ bodies are
+# immutable, index.html keeps revalidating (see the class comment).
+app.add_middleware(SpaAssetCacheMiddleware)
 
 # Register canonical audio MIME types before any StaticFiles mount.
 # Python's `mimetypes.guess_type()` returns `audio/x-wav` for `.wav` and
@@ -2129,7 +2190,8 @@ if __name__ == "__main__":
     # itself uses, and mirrored in electron/src/main/backend.ts.
     _EXIT_PORT_IN_USE = 78  # EX_CONFIG, sysexits.h
 
-    # Port 3900 picked to dodge common 8000 conflicts (Django/Rails/Jupyter).
+    # Project service port (config/app.json -> ports.backend). The former 3900
+    # default is kept out of the way of common 8000 conflicts.
     # Electron's backend supervisor must stay in sync.
     #
     # SECURITY: default to loopback (127.0.0.1) so the API isn't reachable

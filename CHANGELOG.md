@@ -14,22 +14,50 @@ metadata and the backend fallback mirror it.
 
 ### Added
 
+- Failed task-queue tasks now re-enter the queue automatically and retry with their stored config until they succeed, up to 3 automatic retries; past the cap a task stays failed until the Continue button re-runs it with a fresh retry budget
+- Task-queue renders now run as detached backend jobs (`POST /generate/job`, `POST /audiobook/job`): reloading the window no longer aborts an in-flight synthesis, and after a reload the queue restores status, progress and elapsed time from the persisted `jobs` rows (new `jobs.started_at` column) instead of re-running tasks
+
+- A single task that runs past 24 hours (`OMNIVOICE_JOB_WEDGE_CAP_S`) is now treated as wedged and skipped: its cancellation is signalled, sidecar engines are terminated, and its model data is unloaded from VRAM and RAM without a restart; finished chunks stay cached for the retry
+- When a task finishes — success, failure, or wedge skip — the backend now reclaims its footprint automatically: a gc pass plus the accelerator's allocator cache (`OMNIVOICE_POST_JOB_CLEANUP=0` disables), and task-registered temp files/dirs are removed with the task
 - GitHub Sponsors is now the lead way to support VoiceStudio — on the Support page, the footer support menu, the repository Sponsor button, and SPONSORS.md (#2918)
+- The audiobook page can import multiple selected Markdown files or a whole folder into a preprocess queue; confirming each file's parameters and pressing Create audiobook queues every file as its own task
+- The task queue can clear every finished task with one button, asking first before deleting their output audio files
+- The task queue toolbar can select or unselect every task with one click
 
 ### Changed
 
+- The task-queue detail panel now edits a queued task before it starts: output file name, output folder, spoken text and hyperparameters are all writable, and every edit moves the duplicate-detection key
+- The compute-time budget is gone: generation is no longer abandoned for being slow, the Settings → Performance & Device budget panel and the `OMNIVOICE_GENERATE_TIMEOUT_S` / `OMNIVOICE_CPU_GENERATE_TIMEOUT_S` knobs were removed, and the only bound left is the existing 24-hour stuck-task cap
+- An abandoned-job hold that never lifts now auto-clears after 3600 s (`OMNIVOICE_ABANDONED_HOLD_CAP_S`) with the same semantics as a manual Flush caches — gate dropped, GPU pool rebuilt — so a wedged zombie can no longer block retries indefinitely; `0` restores the hold-forever behaviour
+- The web UI ships with immutable cache headers on its hashed assets, skipping ~60 revalidation round trips per page load, and the Windows launcher opens the browser sooner by polling readiness inside one process and launching the backend straight from the venv
+- Markdown manuscripts imported into Audiobook or Stories now land in the editor as plain text — emphasis/underline markers, escape backslashes, link and image syntax, table pipes and alignment rows, code fences and spaces/tabs are dropped, while `# ` chapter headings and line breaks stay
+- TTS now sends each sentence to the engine on its own and joins the per-sentence audio into one file, so long text keeps its quality instead of degrading in a single-shot long render
 - The expanded sidebar shows the installed app version beneath VoiceStudio and clearly marks development builds (#2894)
-
+- Model Catalogue gains M5-TTS (ASLP, 50M, zero-shot clone) driven in-process from the absorbed `AbsorbedFunc/M5-TTS` runtime and local weights
+- Creating an audiobook now enqueues the render in the task queue instead of locking the editor, so the button stays available while chapters render in the background
+- Uploading a reference clip pre-fills the save-configuration name with the audio file name, so saving a voice profile needs one less field
+- The task queue's Continue button now re-runs paused, failed and cancelled tasks in queue order from each task's stored config
 ### Removed
 
 - The unused licence-key client and its Lemon Squeezy network call are gone from the open-source app (#2812)
+- The compute-time budget feature — its Settings panel, its `/system/info` fields and its `OMNIVOICE_GENERATE_TIMEOUT_S` / `OMNIVOICE_CPU_GENERATE_TIMEOUT_S` environment knobs — was removed; a task is no longer limited by compute resources
 
 ### Fixed
 
+- Creating the last pending audiobook now clears the output file name; when another file remains, its imported name still fills the field
+- After a restart the restored task queue waits for the backend's TTS model warm-up before submitting anything, then puts failed tasks back into the queue and starts it from the top with exactly one task running
+- A retry after a GPU job was abandoned (too heavy / caller went away) now drain-waits for the zombie worker instead of competing with it for the device; if the zombie is still running past a short grace the retry gets a safe retryable busy notice instead of a doomed attempt
+- Flush caches / Unload the resident model now also clears the abandoned-job hold and resets the GPU pool, so a wedged abandoned job no longer requires a backend restart before retrying; the busy notice and timeout guidance point to it (#730)
+- When a GPU job is abandoned and its worker keeps holding the device, the backend now automatically releases every resident model not leased by that worker and frees the CUDA allocator — the VRAM-relief half of Flush — so the zombie finishes sooner without a manual step (#730/#1190)
+- The clone and Voice Design composers stay usable while the task queue renders: the primary action keeps saying "Synthesize audio" and enqueues again, and voice, quality and design controls are no longer disabled by a queued job (the task dock shows its status)
+- Adding a task no longer opens the queue panel over page controls; the collapsed queue pill shows the running task, and an audiobook or story render no longer locks the other longform page
+- The audiobook output folder is now user-selectable: type any local path (drive letters included) or pick a folder, and the finished render is written there
 - "Text-to-speech is not ready" → Fix now downloads the model chosen for the selected engine instead of doing nothing and leaving the warning up (#2918)
 - Integrations show official logos for Cursor, Claude Code, Codex CLI, OpenAI Agents, Docker and the VoiceStudio API instead of a generic placeholder or a GitHub avatar (#2918)
 - Tools → Convert includes saved Voice Design profiles and clones with locked reference audio in the target voice picker (#2899)
 - Preview voice buttons no longer freeze or stick on a warning: loading can be cancelled, errors retry on click, and repeat clicks share one render (#2915)
+- Sidecar engines run in UTF-8 mode, so a script containing a character outside the Windows ANSI code page (e.g. a non-breaking hyphen) no longer fails synthesis with `UnicodeEncodeError: 'gbk' codec can't encode character`
+- A GPU error during IndexTTS synthesis (`CUDA error: unknown error`) no longer fails every chapter of an audiobook: the engine is restarted with a clean GPU context and the passage is retried once in full precision
 
 - Snap packages follow Canonical’s strict-confinement approach to launch without manual Chromium sandbox setup (#2893) — thanks @velixio!
 - Snap launches explain missing sandbox permissions instead of crashing before startup (#2889)

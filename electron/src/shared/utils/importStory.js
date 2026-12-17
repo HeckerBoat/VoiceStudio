@@ -135,6 +135,98 @@ export function parseSrt(content) {
   return out.join('\n');
 }
 
+// A manuscript is narrated, not rendered: emphasis markers, escape
+// backslashes, links, tables, code fences, HTML tags and every space/tab would
+// otherwise be shown (and spoken) verbatim. An H1 keeps its `# ` marker — that
+// is the chapter syntax the editor and the renderer parse — and line breaks
+// survive; deeper headings are body text and lose their `#` run.
+// Escaped ASCII punctuation (`\*`, `\|`, `\[`) is literal text: hold it out of
+// every stripper below, then put it back at the end.
+const MD_ESCAPE = /\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g;
+const ESCAPE_HOLD = '\uE000';
+const MD_MARKER = /[*_~`]+/g;
+const HTML_COMMENT = /<!--[^]*?-->/g;
+const HTML_LINE_BREAK = /<br[ \t]*\/?>/gi;
+// Block-level elements separate lines instead of welding their text together.
+const HTML_BLOCK =
+  /<\/?(?:address|article|aside|blockquote|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul)(?:[ \t][^<>\n]*)?[ \t]*\/?>/gi;
+const HTML_TAG = /<\/?[a-zA-Z][^<>]*>/g;
+// `![alt](src)` is a picture (or its path), never narration; `[label](url)`
+// keeps its label and drops the target.
+const MD_IMAGE = /!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)/g;
+const MD_LINK = /\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g;
+// Reference-style link targets (`[id]: https://…`) hold no spoken text.
+const MD_LINK_TARGET = /^[ \t]{0,3}\[[^\]]+\]:[ \t]*\S.*$/gm;
+// A fence line is pure syntax — its info string (`js`) is not narration either.
+const MD_FENCE = /^[ \t]*(?:`{3,}|~{3,})[^\n]*$/gm;
+// Thematic breaks (`---`, `* * *`) and a table's `|---|:--:|` alignment row.
+const MD_THEMATIC_BREAK = /^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})[ \t]*$/gm;
+const MD_TABLE_RULE = /^[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*:?-*:?[ \t]*\|?[ \t]*$/gm;
+const QUOTE_MARKER = /^[ \t]*(?:>[ \t]?)+/;
+const LIST_MARKER = /^[ \t]*(?:[-+*]|\d+[.)])[ \t]+/;
+const HEADING = /^[ \t]*(#{1,6})[ \t]+(.*)$/;
+// Whitespace that is neither text nor punctuation: ASCII space/tab, the
+// zero-width family, no-break/figure/narrow spaces and the CJK ideographic
+// space.
+const INVISIBLE = /[ \t\f\v\u00a0\u1680\u2000-\u200a\u200b\u202f\u205f\u3000\ufeff]+/g;
+
+/**
+ * Markdown manuscript → the plain text the editor displays and the TTS engine
+ * speaks: text, punctuation and line breaks only.
+ *
+ * Formatting characters (bold `**`, italic `*`/`_`, underline `<u>`, code,
+ * strikethrough), link/image syntax, table pipes and alignment rows, code
+ * fences, list/quote markers, HTML tags and in-line whitespace are dropped; an
+ * H1 `# ` heading and line breaks are kept so chapters still parse.
+ */
+export function markdownToPlainText(text) {
+  const escaped = [];
+  let plain = String(text || '')
+    .replace(/\r\n?/g, '\n')
+    // A literal placeholder in the manuscript cannot be restored: drop it first.
+    .replace(new RegExp(ESCAPE_HOLD, 'g'), '')
+    .replace(MD_ESCAPE, (_match, char) => {
+      escaped.push(char);
+      return ESCAPE_HOLD;
+    })
+    .replace(HTML_COMMENT, '')
+    .replace(HTML_LINE_BREAK, '\n')
+    .replace(HTML_BLOCK, '\n')
+    .replace(HTML_TAG, '')
+    .replace(MD_IMAGE, '')
+    .replace(MD_LINK, '$1')
+    .replace(MD_LINK_TARGET, '')
+    .replace(MD_FENCE, '')
+    .replace(MD_THEMATIC_BREAK, '')
+    .replace(MD_TABLE_RULE, '');
+  // Character references (`&amp;`, `&nbsp;`) are escapes too, but decoding
+  // after tag removal keeps `&lt;b&gt;` as text instead of a tag.
+  if (plain.includes('&')) plain = decode(plain);
+  plain = plain.replace(MD_MARKER, '');
+  const lines = plain
+    .split('\n')
+    .map((line) => {
+      let body = line.replace(QUOTE_MARKER, '');
+      while (LIST_MARKER.test(body)) body = body.replace(LIST_MARKER, '');
+      // Table pipes are structure; their cell text stays spoken.
+      if (body.includes('|')) body = body.replace(/\|/g, '');
+      const heading = HEADING.exec(body);
+      if (heading && heading[2].trim()) {
+        const title = heading[2].replace(INVISIBLE, '');
+        // Only an H1 opens a chapter (the renderer's grammar); deeper headings
+        // are body text, so their `#` runs are formatting and go away.
+        return heading[1].length === 1 ? `# ${title}` : title;
+      }
+      // A `#`-prefixed line that is not a heading (`#Title`, a bare `#`) keeps
+      // no block marker either.
+      return body.replace(/^#{1,6}/, '').replace(INVISIBLE, '');
+    })
+    .join('\n');
+  return lines
+    .replace(/\n{2,}/g, '\n')
+    .replace(new RegExp(ESCAPE_HOLD, 'g'), () => escaped.shift() ?? '');
+}
+
 /** Convert an imported file's raw content → plain text, by extension. */
 export function importToText(filename, content) {
   const ext = String(filename || '')
@@ -142,6 +234,7 @@ export function importToText(filename, content) {
     .split('.')
     .pop();
   if (ext === 'srt' || ext === 'vtt') return parseSrt(content);
+  if (ext === 'md' || ext === 'markdown') return markdownToPlainText(content);
   // .txt and anything else: use as-is.
   return String(content || '');
 }

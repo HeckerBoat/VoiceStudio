@@ -308,65 +308,31 @@ describe('generateClone', () => {
     const assertion = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     // Still waiting where the old 21-minute backstop gave up on a job the
     // backend was legitimately queueing (30 min) or cold-loading.
-    await vi.advanceTimersByTimeAsync(generateAbortMs(BASE_INPUT.text.length) - 1);
+    await vi.advanceTimersByTimeAsync(generateAbortMs() - 1);
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(2);
     await assertion;
   });
 
-  it('outlasts the default CPU budget, which scales with the text (#2609)', () => {
-    const budget = BACKEND_GENERATE_BUDGET_S;
-    for (const chars of [400, 2_000, 5_000, 500_000]) {
-      // Mirrors backend cpu_auto_budget_s: 4 s/char, capped, plus sidecar grace.
-      const backendExecutionS =
-        Math.min(
-          Math.max(
-            budget.executionBase + Math.max(0, chars - budget.freeChars) / budget.charsPerSecond,
-            budget.cpuSecondsPerChar * chars,
-          ),
-          budget.cpuAutoCap,
-        ) + budget.sidecarGrace;
-      const backendMaxS =
-        budget.modelLoad +
-        budget.queueWait +
-        backendExecutionS +
-        Math.max(budget.progressExtensionCap, budget.progressExtensionBudgets * backendExecutionS);
-      expect(generateAbortMs(chars)).toBeGreaterThan(backendMaxS * 1000);
-    }
-    // 2,000 characters is 7,200 s on the backend; the old formula gave up at ~6,680 s.
-    expect(generateAbortMs(2_000)).toBeGreaterThan((7_200 + 1_800 + 1_200) * 1000);
-  });
-
-  it('waits for the reported automatic CPU ceiling whatever the typed length (#2609)', () => {
-    // A six-digit number normalizes to ~11x its length, so the typed length
-    // says nothing about the backend's grant; a CPU host reports its ceiling.
-    const withCeiling = generateAbortMs(20, { cpuAutoCeiling: 7_200 });
-    const budget = BACKEND_GENERATE_BUDGET_S;
-    const backendMaxS =
-      budget.modelLoad +
-      budget.queueWait +
-      7_200 +
-      budget.sidecarGrace +
-      Math.max(budget.progressExtensionCap, budget.progressExtensionBudgets * (7_200 + budget.sidecarGrace));
-    expect(withCeiling).toBeGreaterThan(backendMaxS * 1000);
-    expect(withCeiling).toBeGreaterThan(generateAbortMs(20));
-    expect(generateAbortMs(20, { cpuAutoCeiling: Number.NaN })).toBe(generateAbortMs(20));
-  });
-
-  it('outlasts the backend budget, which grows with the text', () => {
+  it('leaves one render unbounded: the only backend bound is the 24 h wedge cap', () => {
     const budget = BACKEND_GENERATE_BUDGET_S;
     const backendMaxS =
       budget.modelLoad +
       budget.queueWait +
       budget.executionBase +
-      budget.sidecarGrace +
       Math.max(
         budget.progressExtensionCap,
-        budget.progressExtensionBudgets * (budget.executionBase + budget.sidecarGrace),
+        budget.progressExtensionBudgets * budget.executionBase,
       );
-    expect(generateAbortMs(0)).toBeGreaterThan(backendMaxS * 1000);
-    expect(generateAbortMs(0)).toBeGreaterThan(21 * 60 * 1000);
-    expect(generateAbortMs(50_000)).toBeGreaterThan(generateAbortMs(0) + 4 * 1220 * 1000 - 1);
+    expect(generateAbortMs()).toBeGreaterThan(backendMaxS * 1000);
+    expect(generateAbortMs()).toBeGreaterThan(24 * 60 * 60 * 1000);
+  });
+
+  it('follows a longer cap reported by the backend', () => {
+    expect(generateAbortMs({ executionBase: 172_800 })).toBeGreaterThan(
+      generateAbortMs() + 86_400_000,
+    );
+    expect(generateAbortMs({ executionBase: Number.NaN })).toBe(generateAbortMs());
   });
 });
 

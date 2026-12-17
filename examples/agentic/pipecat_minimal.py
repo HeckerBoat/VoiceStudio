@@ -3,7 +3,7 @@
 VoiceStudio defaults to a local OpenAI-compatible TTS/STT provider. For remote
 use, point it only at a protected tailnet URL. See docs/agentic-voice.md.
 
-Run VoiceStudio first (default http://localhost:3900), then:
+Run VoiceStudio first (default http://localhost:5023), then:
 
     uv pip install "pipecat-ai[openai,silero]"
     python examples/agentic/pipecat_minimal.py
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import os
 
-OMNIVOICE_BASE_URL = os.environ.get("OMNIVOICE_API_URL", "http://localhost:3900") + "/v1"
+OMNIVOICE_BASE_URL = os.environ.get("OMNIVOICE_API_URL", "http://localhost:5023") + "/v1"
 # VoiceStudio ignores the key for local use; if you set OMNIVOICE_API_KEY on a
 # remote backend, pass that same value here.
 OMNIVOICE_API_KEY = os.environ.get("OMNIVOICE_API_KEY", "not-needed-locally")

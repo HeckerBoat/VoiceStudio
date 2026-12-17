@@ -38,9 +38,9 @@ download on first synthesis. On a CPU-only host the button is not offered; use
 the manual install.
 
 The first synthesis downloads the weights, which takes a while on a slow
-connection. The generation stays alive while the download makes progress;
-if a stalled download runs out of time, raise the compute-time budget in
-**Settings → Performance & Device** and try again.
+connection. The generation stays alive while the download makes progress and
+is not charged against any compute-time budget, so a slow line only makes it
+wait; retry once the download finishes.
 
 ## Install
 

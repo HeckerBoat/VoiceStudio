@@ -80,9 +80,9 @@ Nothing it installs touches VoiceStudio itself or any other engine, and
 offered on Intel Macs, where the PyTorch version it pins has no build.
 
 The first synthesis downloads the model and its audio tokenizer. The
-generation stays alive while the download makes progress; if a stalled
-download runs out of time, raise the compute-time budget in
-**Settings → Performance & Device** and try again.
+generation stays alive while the download makes progress and is not charged
+against any compute-time budget, so a slow line only makes it wait; retry once
+the download finishes.
 
 ## Troubleshooting
 

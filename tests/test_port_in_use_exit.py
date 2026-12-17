@@ -1,7 +1,7 @@
 """#1223: a port conflict must exit with a code the shell can recognise.
 
 The reporter's backend died with `[Errno 10048] error while attempting to bind
-on address ('127.0.0.1', 3900)` — port already taken, almost certainly by an
+on address ('127.0.0.1', 5023)` — port already taken, almost certainly by an
 orphan from a previous session. uvicorn re-raised the bare OSError, Python
 exited 1, and the desktop shell reported "Backend died (exit code 1)" with no
 cause: the Windows wording is OS-translated (the report was in Russian), so no
@@ -288,7 +288,7 @@ def test_a_permission_denied_bind_gets_its_own_actionable_message(tmp_path):
     script.write_text(
         "import errno, logging, sys\n"
         f"_EXIT_PORT_IN_USE = {_EXPECTED_EXIT}\n"
-        "_port = 3900\n" + body + "\n"
+        "_port = 5023\n" + body + "\n"
         "w = _BindErrorWatcher()\n"
         "log = logging.getLogger('probe'); log.addFilter(w)\n"
         "log.error(OSError(errno.EACCES, 'permission denied'))\n"

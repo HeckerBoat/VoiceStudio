@@ -1,7 +1,6 @@
 import { PipelineFailure } from '@/components/pipeline-failure';
 import { openTake } from '@/lib/store/takes';
 import { setWorkspace } from '@/lib/store/workspace';
-import { Progress as ProgressPrimitive } from '@base-ui/react/progress';
 import {
   AudioLinesIcon,
   ChevronDownIcon,
@@ -10,7 +9,6 @@ import {
   GaugeIcon,
   LayersIcon,
   PlayIcon,
-  LoaderCircleIcon,
   RotateCcwIcon,
   Settings2Icon,
   ShuffleIcon,
@@ -18,7 +16,6 @@ import {
   SparklesIcon,
   ThermometerIcon,
   TimerIcon,
-  XIcon,
   type LucideIcon,
 } from 'lucide-react';
 import { useId, useState } from 'react';
@@ -30,7 +27,6 @@ import { Input } from '@/components/ui/input';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { isMac } from '@/components/bridge';
 import { Label } from '@/components/ui/label';
-import { ProgressIndicator, ProgressTrack } from '@/components/ui/progress';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { useGenerateClone } from '@/hooks/use-generate';
@@ -318,41 +314,21 @@ export function VoiceControls({ size = 'icon-lg' }: { size?: 'icon-sm' | 'icon-l
   );
 }
 
+// Synthesis is queued (task-bar requirement 6), so the composer only enqueues
+// work and reports readiness; the task queue dock owns progress/status/cancel.
+// Mirroring the queue's running task here made the whole page read
+// "receiving audio…" and locked its controls whenever the queue ran a clone.
 export function ActionBar() {
   const { t } = useTranslation();
   const demo = useCloneDemo();
   const mac = isMac();
   const readinessId = useId();
-  const {
-    generate,
-    cancel,
-    isGenerating,
-    elapsedSeconds,
-    progress,
-    stage,
-    modelStage,
-    modelProgress,
-    error,
-    clearError,
-    cloneBlocker: blocker,
-  } = useGenerateClone();
-  const generationLabel = isGenerating
-    ? t(
-        stage === 'loading'
-          ? modelStage
-            ? `synthesisState.${modelStage}`
-            : 'synthesisState.loading'
-          : stage === 'receiving'
-            ? 'synthesisState.receiving'
-            : stage === 'preparing'
-              ? 'synthesisState.preparing'
-              : 'clone.generating_status',
-      )
-    : t('clone.synthesize');
+  const { generate, error, clearError, cloneBlocker: blocker } = useGenerateClone(['clone']);
+  const generationLabel = t('clone.synthesize');
 
   return (
     <section className="@container/composer">
-      {blocker && !isGenerating && (
+      {blocker && (
         <div
           id={readinessId}
           className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1 text-sm text-muted-foreground"
@@ -409,7 +385,7 @@ export function ActionBar() {
         <div className="flex items-center gap-1 rounded-lg bg-background/50 p-1 ring-1 ring-border/50">
           <EngineLanguagePicker />
           <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
-          <QualityControls disabled={isGenerating} />
+          <QualityControls />
           <VoiceControls />
         </div>
 
@@ -421,67 +397,27 @@ export function ActionBar() {
               size="lg"
               className="h-10 w-60 shrink-0 justify-between overflow-hidden rounded-lg ps-4 pe-2.5 shadow-sm transition-colors"
               onClick={() => void generate()}
-              disabled={isGenerating || blocker !== null}
+              disabled={blocker !== null}
               aria-describedby={blocker ? readinessId : undefined}
-              aria-busy={isGenerating}
               aria-label={generationLabel}
               aria-keyshortcuts="Control+Enter Meta+Enter"
             >
               <span className="flex min-w-0 items-center gap-2">
-                {isGenerating ? (
-                  <LoaderCircleIcon className="shrink-0 animate-spin motion-reduce:animate-none" />
-                ) : (
-                  <PlayIcon className="shrink-0" />
-                )}
-                <span className="min-w-0 truncate" role={isGenerating ? 'status' : undefined}>
-                  {generationLabel}
-                </span>
+                <PlayIcon className="shrink-0" />
+                <span className="min-w-0 truncate">{generationLabel}</span>
               </span>
-              {isGenerating ? (
-                <span className="shrink-0 text-xs font-normal tabular-nums opacity-80">
-                  {`${modelProgress != null && stage === 'loading' ? `${Math.round(modelProgress)}% · ` : ''}${elapsedSeconds.toFixed(1)}s`}
-                </span>
-              ) : (
-                <KbdGroup aria-hidden="true" className="shrink-0">
-                  {[mac ? '⌘' : 'Ctrl', '↵'].map((key) => (
-                    <Kbd
-                      key={key}
-                      className="h-5 min-w-5 rounded-[5px] bg-primary-foreground/15 px-1 text-[11px] text-primary-foreground/85 shadow-[inset_0_-1px_0_rgb(0_0_0/18%)]"
-                    >
-                      {key}
-                    </Kbd>
-                  ))}
-                </KbdGroup>
-              )}
+              <KbdGroup aria-hidden="true" className="shrink-0">
+                {[mac ? '⌘' : 'Ctrl', '↵'].map((key) => (
+                  <Kbd
+                    key={key}
+                    className="h-5 min-w-5 rounded-[5px] bg-primary-foreground/15 px-1 text-[11px] text-primary-foreground/85 shadow-[inset_0_-1px_0_rgb(0_0_0/18%)]"
+                  >
+                    {key}
+                  </Kbd>
+                ))}
+              </KbdGroup>
             </Button>
           )}
-          {isGenerating && !demo ? (
-            <Button
-              size="icon-lg"
-              className="size-10 shrink-0"
-              variant="outline"
-              onClick={() => cancel()}
-              aria-label={t('clone.cancel_generation')}
-            >
-              <XIcon data-icon="inline-start" />
-            </Button>
-          ) : null}
-          {isGenerating ? (
-            <ProgressPrimitive.Root
-              value={stage === 'loading' ? modelProgress : progress}
-              aria-label={t('clone.generating_status')}
-              className="absolute inset-x-1 -bottom-2"
-            >
-              <ProgressTrack>
-                <ProgressIndicator
-                  className={cn(
-                    (stage === 'loading' ? modelProgress : progress) == null &&
-                      'w-full animate-pulse motion-reduce:animate-none',
-                  )}
-                />
-              </ProgressTrack>
-            </ProgressPrimitive.Root>
-          ) : null}
         </div>
       </div>
     </section>

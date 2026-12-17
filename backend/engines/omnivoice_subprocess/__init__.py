@@ -121,9 +121,9 @@ class OmniVoiceSubprocessBackend(SubprocessBackend):
         engine lacks (it abandons but never frees the device).
         """
         try:
-            return max(30.0, float(os.environ.get("OMNIVOICE_SIDECAR_RECV_TIMEOUT_S", "300")))
+            return max(30.0, float(os.environ.get("OMNIVOICE_SIDECAR_RECV_TIMEOUT_S", "600")))
         except (ValueError, TypeError):
-            return 300.0
+            return 600.0
 
     @property
     def sample_rate(self) -> int:

@@ -10,7 +10,7 @@ import { APP_ORIGIN, installAppProtocol } from './protocol';
 
 it('replaces caller origin with main-owned desktop identity on packaged API requests', async () => {
   mocks.fetch.mockResolvedValue(new Response('accepted'));
-  installAppProtocol(() => 'http://127.0.0.1:3900', '/unused', () => ({
+  installAppProtocol(() => 'http://127.0.0.1:5023', '/unused', () => ({
     'X-VoiceStudio-Desktop-Origin': APP_ORIGIN,
     Authorization: 'Bearer scoped-session',
   }));
@@ -23,7 +23,7 @@ it('replaces caller origin with main-owned desktop identity on packaged API requ
   }));
   expect(await response.text()).toBe('accepted');
   const [url, options] = mocks.fetch.mock.calls[0];
-  expect(url).toBe('http://127.0.0.1:3900/dub/ingest-url');
+  expect(url).toBe('http://127.0.0.1:5023/dub/ingest-url');
   expect(options.headers.get('origin')).toBeNull();
   expect(options.headers.get('x-voicestudio-desktop-origin')).toBe(APP_ORIGIN);
   expect(options.headers.get('authorization')).toBe('Bearer scoped-session');

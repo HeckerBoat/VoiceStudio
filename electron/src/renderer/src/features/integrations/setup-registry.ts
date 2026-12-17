@@ -72,7 +72,7 @@ const REPO_DOCS = 'https://github.com/debpalash/VoiceStudio/blob/main/docs';
 const DOCKER_HUB_IMAGE = 'palashdeb/omnivoice-studio';
 const GHCR_IMAGE = 'ghcr.io/debpalash/voicestudio';
 // Published images keep this stable even when a desktop build chooses another local default.
-const PUBLISHED_CONTAINER_PORT = 3900;
+const PUBLISHED_CONTAINER_PORT = 5023;
 
 function mcpClient(slug: keyof typeof MCP_CLIENTS): IntegrationSetup {
   return {

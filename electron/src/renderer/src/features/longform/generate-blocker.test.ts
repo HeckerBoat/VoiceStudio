@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { generateBlocker } from './generate-blocker';
+import { generateBlocker, longformEditorLocked } from './generate-blocker';
 
 const ready = {
   mode: 'stories' as const,
@@ -8,6 +8,7 @@ const ready = {
   tts: null,
   usable: true,
   voicesReady: true,
+  outputFileName: 'chapter-one',
   duplicateLexicon: false,
 };
 
@@ -28,4 +29,18 @@ it('names the most fundamental reason first', () => {
 it('a duplicated pronunciation word only blocks the audiobook', () => {
   expect(generateBlocker({ ...ready, duplicateLexicon: true })).toBeNull();
   expect(generateBlocker({ ...ready, mode: 'audiobook', duplicateLexicon: true })).toBe('lexicon');
+});
+
+it('requires an output file name before queueing an audiobook', () => {
+  expect(generateBlocker({ ...ready, outputFileName: '   ' })).toBeNull();
+  expect(generateBlocker({ ...ready, mode: 'audiobook', outputFileName: '   ' })).toBe(
+    'output_name',
+  );
+});
+
+it('locks the editor only for its own render, never for the other longform page', () => {
+  expect(longformEditorLocked('audiobook', 'stories', false)).toBe(false);
+  expect(longformEditorLocked('stories', 'audiobook', false)).toBe(false);
+  expect(longformEditorLocked('audiobook', 'audiobook', false)).toBe(true);
+  expect(longformEditorLocked('stories', null, true)).toBe(true);
 });

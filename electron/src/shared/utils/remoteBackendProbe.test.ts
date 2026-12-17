@@ -17,9 +17,9 @@ describe('remote backend probe', () => {
   });
 
   it('reads only the configured URL, leaving a pending legacy master for the migration', () => {
-    localStorage.setItem('ov_backend_url', 'https://gpu-box:3900/');
+    localStorage.setItem('ov_backend_url', 'https://gpu-box:5023/');
     localStorage.setItem('ov_api_key', 'secret');
-    expect(configuredRemoteBackend()).toEqual({ url: 'https://gpu-box:3900' });
+    expect(configuredRemoteBackend()).toEqual({ url: 'https://gpu-box:5023' });
     // Deleted only by a successful session exchange (api/client.ts bootstrap) —
     // wiping it here would strand a user whose backend is down at launch.
     expect(localStorage.getItem('ov_api_key')).toBe('secret');
@@ -31,23 +31,23 @@ describe('remote backend probe', () => {
       .fn()
       .mockResolvedValue(response({ status: 'ok', version: '0.4.2', device: 'cuda' }));
 
-    await expect(probeRemoteBackend('https://gpu-box:3900/', { fetchImpl })).resolves.toEqual({
+    await expect(probeRemoteBackend('https://gpu-box:5023/', { fetchImpl })).resolves.toEqual({
       ok: true,
       detail: '0.4.2 on cuda',
-      target: 'https://gpu-box:3900',
+      target: 'https://gpu-box:5023',
     });
     expect(fetchImpl).toHaveBeenCalledWith(
-      'https://gpu-box:3900/health',
+      'https://gpu-box:5023/health',
       expect.not.objectContaining({ headers: expect.anything() }),
     );
     expect(JSON.stringify(fetchImpl.mock.calls)).not.toContain('secret');
   });
 
   it.each([
-    ['https://gpu-box:3900', new TypeError('certificate verify failed'), 'tls'],
-    ['https://gpu-box:3900', new TypeError('Failed to fetch'), 'network'],
-    ['https://gpu-box:3900', new TypeError('blocked by CORS policy'), 'cors'],
-    ['http://gpu-box:3900', new TypeError('Failed to fetch'), 'network'],
+    ['https://gpu-box:5023', new TypeError('certificate verify failed'), 'tls'],
+    ['https://gpu-box:5023', new TypeError('Failed to fetch'), 'network'],
+    ['https://gpu-box:5023', new TypeError('blocked by CORS policy'), 'cors'],
+    ['http://gpu-box:5023', new TypeError('Failed to fetch'), 'network'],
     ['https://gpu-box:7443', new TypeError('Failed to fetch'), 'wrong_port'],
     ['https://gpu-box:7443', new DOMException('aborted', 'AbortError'), 'wrong_port'],
   ])('classifies %s transport failures as %s', async (url, error, kind) => {
@@ -59,7 +59,7 @@ describe('remote backend probe', () => {
 
   it('classifies HTTP failures and non-VoiceStudio services', async () => {
     await expect(
-      probeRemoteBackend('https://gpu-box:3900', {
+      probeRemoteBackend('https://gpu-box:5023', {
         fetchImpl: vi.fn().mockResolvedValue(response({}, 503)),
       }),
     ).resolves.toMatchObject({ ok: false, kind: 'http', status: 503 });
@@ -79,7 +79,7 @@ describe('remote backend probe', () => {
       body: { getReader },
     });
     await expect(
-      probeRemoteBackend('https://gpu-box:3900', {
+      probeRemoteBackend('https://gpu-box:5023', {
         fetchImpl: fetchImpl as typeof fetch,
       }),
     ).resolves.toMatchObject({ ok: false, kind: 'wrong_port' });
@@ -102,7 +102,7 @@ describe('remote backend probe', () => {
     });
 
     await expect(
-      probeRemoteBackend('https://gpu-box:3900', {
+      probeRemoteBackend('https://gpu-box:5023', {
         fetchImpl: fetchImpl as typeof fetch,
       }),
     ).resolves.toMatchObject({ ok: false, kind: 'wrong_port' });
@@ -113,11 +113,11 @@ describe('remote backend probe', () => {
   it('does not request or disclose credentials embedded in a legacy URL', async () => {
     const fetchImpl = vi.fn();
     await expect(
-      probeRemoteBackend('https://user:secret@gpu-box:3900', { fetchImpl }),
+      probeRemoteBackend('https://user:secret@gpu-box:5023', { fetchImpl }),
     ).resolves.toEqual({
       ok: false,
       kind: 'network',
-      target: 'https://gpu-box:3900',
+      target: 'https://gpu-box:5023',
     });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -131,7 +131,7 @@ describe('remote backend probe', () => {
         );
       });
     });
-    const pending = probeRemoteBackend('http://gpu-box:3900', {
+    const pending = probeRemoteBackend('http://gpu-box:5023', {
       fetchImpl: fetchImpl as typeof fetch,
       timeoutMs: 25,
     });
@@ -140,7 +140,7 @@ describe('remote backend probe', () => {
   });
 
   it('clears URL, legacy master, and short-lived session before reloading', async () => {
-    localStorage.setItem('ov_backend_url', 'http://gpu-box:3900');
+    localStorage.setItem('ov_backend_url', 'http://gpu-box:5023');
     localStorage.setItem('ov_api_key', 'secret');
     localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, 'session');
     const reload = vi.fn();
@@ -151,7 +151,7 @@ describe('remote backend probe', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it.each([null, 'http://configured-box:3900'])(
+  it.each([null, 'http://configured-box:5023'])(
     'discards a tested session when returning to local from %s',
     async (configured) => {
       const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
@@ -160,7 +160,7 @@ describe('remote backend probe', () => {
       localStorage.setItem(
         ADMIN_SESSION_STORAGE_KEY,
         JSON.stringify({
-          apiBase: 'http://tested-box:3900',
+          apiBase: 'http://tested-box:5023',
           token: `ovs_admin_session_${'a'.repeat(43)}`,
           expiresAt: Date.now() / 1000 + 3600,
         }),
@@ -169,7 +169,7 @@ describe('remote backend probe', () => {
       await disableRemoteBackend(reload);
       expect(localStorage.getItem(ADMIN_SESSION_STORAGE_KEY)).toBeNull();
       expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
-        'http://tested-box:3900/api/auth/session',
+        'http://tested-box:5023/api/auth/session',
         expect.objectContaining({
           method: 'DELETE',
           headers: { Authorization: `Bearer ovs_admin_session_${'a'.repeat(43)}` },
@@ -180,9 +180,9 @@ describe('remote backend probe', () => {
   );
 
   it('does not discard a newer login while server revocation finishes', async () => {
-    localStorage.setItem('ov_backend_url', 'http://configured-box:3900');
+    localStorage.setItem('ov_backend_url', 'http://configured-box:5023');
     const session = JSON.stringify({
-      apiBase: 'http://configured-box:3900',
+      apiBase: 'http://configured-box:5023',
       token: `ovs_admin_session_${'a'.repeat(43)}`,
       expiresAt: Date.now() / 1000 + 3600,
     });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ api: vi.fn(), capture: vi.fn(), bridge: null as any }));
 vi.mock('@/lib/api/client', () => ({ apiJson: mocks.api }));
 vi.mock('@/hooks/use-backend-status', () => ({
-  getBackendStatusSnapshot: () => ({ baseUrl: 'http://127.0.0.1:3900' }),
+  getBackendStatusSnapshot: () => ({ baseUrl: 'http://127.0.0.1:5023' }),
 }));
 vi.mock('@/components/bridge', () => ({ getBridge: () => mocks.bridge }));
 vi.mock('@shared/utils/aec/micCapture', () => ({
@@ -185,14 +185,14 @@ it('uses the trusted backend URL from the packaged app scheme', async () => {
     location: { href: 'app://voicestudio/index.html#/capture', protocol: 'app:' },
   });
   await live.start(vi.fn());
-  expect(Socket.instances[0].url.origin).toBe('ws://127.0.0.1:3900');
+  expect(Socket.instances[0].url.origin).toBe('ws://127.0.0.1:5023');
   expect(Socket.instances[0].url.pathname).toBe('/ws/transcribe');
 });
 it('preserves a main-issued ticket for authenticated remote dictation', async () => {
   mocks.bridge = {
     backend: {
       websocketUrl: vi.fn(
-        async () => `wss://gpu-box:3900/ws/transcribe?ws_ticket=ovs_ws_ticket_${'b'.repeat(43)}`,
+        async () => `wss://gpu-box:5023/ws/transcribe?ws_ticket=ovs_ws_ticket_${'b'.repeat(43)}`,
       ),
     },
   };
@@ -201,7 +201,7 @@ it('preserves a main-issued ticket for authenticated remote dictation', async ()
     voicestudio: mocks.bridge,
   });
   await live.start(vi.fn());
-  expect(Socket.instances[0].url.origin).toBe('wss://gpu-box:3900');
+  expect(Socket.instances[0].url.origin).toBe('wss://gpu-box:5023');
   expect(Socket.instances[0].url.searchParams.get('ws_ticket')).toMatch(/^ovs_ws_ticket_/);
   expect(Socket.instances[0].url.searchParams.get('model')).toBe('sherpa-test');
 });
@@ -228,11 +228,11 @@ it('drops a cancelled start whose WebSocket URL resolves after a newer session o
   const result = vi.fn();
   const current = live.start(result);
   await vi.waitFor(() => expect(pendingUrls).toHaveLength(2));
-  pendingUrls[1]!('wss://gpu-box:3900/ws/transcribe?ws_ticket=current');
+  pendingUrls[1]!('wss://gpu-box:5023/ws/transcribe?ws_ticket=current');
   await current;
   expect(live.getSnapshot().stage).toBe('recording');
 
-  pendingUrls[0]!('wss://gpu-box:3900/ws/transcribe?ws_ticket=stale');
+  pendingUrls[0]!('wss://gpu-box:5023/ws/transcribe?ws_ticket=stale');
   await cancelled;
   expect(Socket.instances.map((socket) => socket.url.searchParams.get('ws_ticket'))).toEqual([
     'current',

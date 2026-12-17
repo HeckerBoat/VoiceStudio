@@ -21,7 +21,7 @@ def test_docker_entrypoint_preserves_explicit_uvicorn_options(monkeypatch, tmp_p
     """Options supplied after the image replace defaults and pass through intact."""
     import docker_entrypoint
 
-    monkeypatch.setenv("OMNIVOICE_PORT", "3900")
+    monkeypatch.setenv("OMNIVOICE_PORT", "5023")
     supplied = ["--host=127.0.0.1", "--port", "8080", "--workers", "2"]
     arguments = docker_entrypoint.uvicorn_arguments(supplied)
     assert arguments == ["-m", "uvicorn", "backend.main:app", *supplied]

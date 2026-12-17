@@ -9,8 +9,8 @@ const { backendStatus, platform, bridgeStub } = vi.hoisted(() => ({
   bridgeStub: { current: null as unknown },
   backendStatus: {
     stage: 'setup_required',
-    baseUrl: 'http://127.0.0.1:3900',
-    port: 3900,
+    baseUrl: 'http://127.0.0.1:5023',
+    port: 5023,
     managed: false,
     remote: false,
     elapsedMs: 0,
@@ -141,7 +141,7 @@ const renderGate = (stage: BackendStatus['stage']) => {
 
 it('keeps the workspace mounted while a live backend is only busy (#2430)', () => {
   backendStatus.managed = true;
-  backendStatus.message = 'Backend is running but busy on port 3900.';
+  backendStatus.message = 'Backend is running but busy on port 5023.';
 
   renderGate('unresponsive');
 
@@ -273,7 +273,7 @@ it('sends Apple Silicon users on the Intel build to the arm64 download (#2598)',
 });
 
 it('shows a populated, usable reconnect form for an expired remote session while queries are paused', async () => {
-  backendStatus.message = 'The remote backend at http://gpu-box:3900 no longer accepts this app’s credentials.';
+  backendStatus.message = 'The remote backend at http://gpu-box:5023 no longer accepts this app’s credentials.';
   backendStatus.diagnosis = 'auth_required';
   backendStatus.remote = true;
   // A failed backend takes React Query offline (use-backend-status); the saved
@@ -283,7 +283,7 @@ it('shows a populated, usable reconnect form for an expired remote session while
     backend: {
       getConnection: async () => ({
         remote: true,
-        url: 'http://gpu-box:3900',
+        url: 'http://gpu-box:5023',
         authenticated: false,
       }),
     },
@@ -292,7 +292,7 @@ it('shows a populated, usable reconnect form for an expired remote session while
     renderGate('failed');
     expect(screen.getByText(i18n.t('backend.auth_required'))).toBeVisible();
     // Fresh renderer: the URL arrives from the saved connection, and Test/Save work.
-    expect(await screen.findByDisplayValue('http://gpu-box:3900')).toBeEnabled();
+    expect(await screen.findByDisplayValue('http://gpu-box:5023')).toBeEnabled();
     expect(screen.getByRole('button', { name: i18n.t('settings.remote_backend_test') })).toBeEnabled();
   } finally {
     backendStatus.remote = false;
@@ -326,7 +326,7 @@ it.each([
     'backend.hint_spawn_blocked',
   ],
   [
-    'Backend did not answer on port 3900 within 600 s (OMNIVOICE_STARTUP_BUDGET_S). It printed no output.',
+    'Backend did not answer on port 5023 within 600 s (OMNIVOICE_STARTUP_BUDGET_S). It printed no output.',
     'backend.hint_slow_start',
   ],
 ])('adds localized, actionable advice under a recognised failure (#2440, #2445)', (message, key) => {

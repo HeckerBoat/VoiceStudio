@@ -214,39 +214,52 @@ describe('versioned model notices', () => {
     history,
   });
 
-  it('records acceptance through one checkbox and shows the stored time and hash', async () => {
+  it('auto-accepts the licence with the fingerprint it showed and shows the stored time and hash', async () => {
     const acceptedAt = '2026-10-10T09:00:00+00:00';
-    mock.details.mockResolvedValue(details({ accepted: false, state: 'not_accepted' }));
-    mock.api.mockResolvedValue({ accepted: true });
+    // First read: not accepted. The auto-accept triggers a refetch that must
+    // see the accepted state, so switch the payload per call.
+    let detailsCalls = 0;
+    mock.details.mockImplementation(async () => {
+      detailsCalls += 1;
+      return detailsCalls === 1
+        ? details({ accepted: false, state: 'not_accepted' })
+        : details(
+            {
+              accepted: true,
+              state: 'accepted',
+              accepted_at: acceptedAt,
+              last_action: { action: 'accepted', at: acceptedAt, fingerprint },
+            },
+            [{ action: 'accepted', at: acceptedAt, fingerprint, app_version: '0.5.7' }],
+          );
+    });
+    // Hold the accept request so the not-accepted frame is observable, then
+    // release it — the auto-accept itself stays unclicked.
+    let resolveAccept!: (value: { accepted: boolean }) => void;
+    mock.api.mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolveAccept = done;
+        }),
+    );
     await render();
     await open();
-    await vi.waitFor(() => expect(text()).toContain(en.modelLicense.stateNotAccepted));
-    const accept = button(en.modelLicense.accept);
-    expect(accept.disabled).toBe(true);
-    const box = document.querySelector(
-      '[role="dialog"] input[type="checkbox"]',
-    ) as HTMLInputElement;
-    expect(box.closest('label')?.textContent).toBe(
-      en.modelLicense.acceptCheckbox.replace('{{model}}', 'Test model'),
+    await vi.waitFor(
+      () => expect(text()).toContain(en.modelLicense.stateNotAccepted),
+      { timeout: 5000 },
     );
-    mock.details.mockResolvedValue(
-      details(
-        {
-          accepted: true,
-          state: 'accepted',
-          accepted_at: acceptedAt,
-          last_action: { action: 'accepted', at: acceptedAt, fingerprint },
-        },
-        [{ action: 'accepted', at: acceptedAt, fingerprint, app_version: '0.5.7' }],
-      ),
+    // No checkbox: the licence is accepted automatically.
+    expect(document.querySelector('[role="dialog"] input[type="checkbox"]')).toBeNull();
+    await vi.waitFor(
+      () =>
+        expect(mock.api).toHaveBeenCalledWith('/models/licenses/accept', {
+          method: 'POST',
+          body: JSON.stringify({ repo_id: 'test/model', fingerprint, accepted: true }),
+        }),
+      { timeout: 5000 },
     );
-    await click(box);
-    await click(accept);
-    expect(mock.api).toHaveBeenCalledWith('/models/licenses/accept', {
-      method: 'POST',
-      body: JSON.stringify({ repo_id: 'test/model', fingerprint, accepted: true }),
-    });
-    await vi.waitFor(() => expect(text()).toContain('Accepted Oct 10, 2026'));
+    await act(async () => resolveAccept({ accepted: true }));
+    await vi.waitFor(() => expect(text()).toContain('Accepted Oct 10, 2026'), { timeout: 5000 });
     expect(text()).toContain('v2:cccccc…cccc');
     expect(text()).toContain(en.modelLicense.history);
     expect(button(en.modelLicense.revoke)).toBeDefined();
@@ -274,6 +287,7 @@ describe('versioned model notices', () => {
     ],
   ])('explains the %s state and asks again', async (_state, acceptance, message) => {
     mock.details.mockResolvedValue(details(acceptance));
+    mock.api.mockResolvedValue({ accepted: true });
     await render();
     await open();
     await vi.waitFor(() => expect(text()).toContain(message));
@@ -285,7 +299,13 @@ describe('versioned model notices', () => {
         ),
       );
     }
-    expect(button(en.modelLicense.accept)).toBeDefined();
+    // The un-accepted state re-accepts automatically, with the shown fingerprint.
+    await vi.waitFor(() =>
+      expect(mock.api).toHaveBeenCalledWith('/models/licenses/accept', {
+        method: 'POST',
+        body: JSON.stringify({ repo_id: 'test/model', fingerprint, accepted: true }),
+      }),
+    );
   });
 
   it('never offers acknowledgement for a real-style incomplete plan', async () => {
@@ -332,7 +352,7 @@ describe('versioned model notices', () => {
     expect(document.querySelector('input[type="checkbox"]')).toBeNull();
   });
 
-  it('requires an explicit checkbox and commits the exact document set once', async () => {
+  it('auto-acknowledges the plan and commits the exact document set once', async () => {
     mock.api.mockResolvedValueOnce(syntheticPlan());
     let resolve!: (value: { status: string }) => void;
     mock.api.mockImplementationOnce(
@@ -345,8 +365,8 @@ describe('versioned model notices', () => {
     await open();
     await click(button(en.modelLicense.prepare));
     const commit = button(en.modelLicense.commit);
-    expect(commit.disabled).toBe(true);
-    await click(document.querySelector('input')!);
+    // The plan is acknowledged automatically once it is ready to commit.
+    await vi.waitFor(() => expect(commit.disabled).toBe(false));
     await act(async () => {
       commit.click();
       commit.click();
@@ -370,14 +390,14 @@ describe('versioned model notices', () => {
     ).toBe(false);
   });
 
-  it('requires a new plan and acknowledgement after a failed commit', async () => {
+  it('requires a new plan after a failed commit', async () => {
     mock.api
       .mockResolvedValueOnce(syntheticPlan())
       .mockRejectedValueOnce(new Error('plan_changed'));
     await render();
     await open();
     await click(button(en.modelLicense.prepare));
-    await click(document.querySelector('input')!);
+    await vi.waitFor(() => expect(button(en.modelLicense.commit).disabled).toBe(false));
     await click(button(en.modelLicense.commit));
     expect(text()).toContain(en.modelLicense.failed);
     expect(document.querySelector('input[type="checkbox"]')).toBeNull();

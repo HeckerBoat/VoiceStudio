@@ -13,7 +13,7 @@ import {
   HEALTH_POLL_MS,
 } from '../utils/splashWatchdog';
 
-const HEALTH_URL = 'http://127.0.0.1:3900/health';
+const HEALTH_URL = 'http://127.0.0.1:5023/health';
 
 let warnSpy;
 

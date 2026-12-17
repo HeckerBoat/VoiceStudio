@@ -16,7 +16,6 @@ import { WaveformPlayer } from '@/components/waveform-player';
 import { audioUrl } from '@/lib/api/client';
 import type { HistoryItem } from '@/lib/api/types';
 import { reuseTake, takeSettings } from '@/lib/store/takes';
-import { useGenerateClone } from '@/hooks/use-generate';
 import { useNavigate } from '@tanstack/react-router';
 import { designDraftFromTake, writeDraft } from '@/features/design/design-draft';
 import { openTake } from '@/lib/store/takes';
@@ -37,7 +36,6 @@ export function TakeDetails({ item }: { item: HistoryItem }) {
   const { t, i18n } = useTranslation();
   const profiles = useProfiles();
   const navigate = useNavigate();
-  const { isGenerating } = useGenerateClone();
   const settings = takeSettings(item);
   const voice = profiles.data?.find((profile) => profile.id === item.profile_id);
   const isDesign = item.mode === 'design';
@@ -167,7 +165,6 @@ export function TakeDetails({ item }: { item: HistoryItem }) {
           profileId={voice.id}
           historyId={item.id}
           seed={item.seed}
-          disabled={isGenerating}
         />
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -177,7 +174,7 @@ export function TakeDetails({ item }: { item: HistoryItem }) {
             suggestedName={`voicestudio-${item.id}.wav`}
           />
         )}
-        <Button variant="outline" disabled={isGenerating} onClick={() => void reuse()}>
+        <Button variant="outline" onClick={() => void reuse()}>
           {t('clone.history_reuse')}
         </Button>
       </div>

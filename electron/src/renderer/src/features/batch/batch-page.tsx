@@ -21,6 +21,7 @@ import { WorkspaceHeader } from '@/components/app-shell/workspace-header';
 import { PipelineFailure } from '@/components/pipeline-failure';
 import { EngineNotice } from '@/components/engine-notice';
 import { WatchFolder } from './watch-folder';
+import { readBatchSettings, writeBatchSettings, type BatchTab } from './batch-settings';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -53,15 +54,21 @@ export function BatchPage() {
   );
   const input = useRef<HTMLInputElement>(null);
   const uploading = useRef(false);
+  // The submission form survives reloads: the last languages, voice, toggle
+  // and tab come back so a repeated batch needs no reconfiguration.
+  const remembered = useRef(readBatchSettings()).current;
   const [files, setFiles] = useState<File[]>([]);
-  const [langs, setLangs] = useState(['Spanish']);
-  const [voice, setVoice] = useState('');
-  const [preserve, setPreserve] = useState(true);
+  const [langs, setLangs] = useState<string[]>(remembered.langs);
+  const [voice, setVoice] = useState(remembered.voice);
+  const [preserve, setPreserve] = useState(remembered.preserve);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState('active');
+  const [tab, setTab] = useState<BatchTab>(remembered.tab);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
+  useEffect(() => {
+    writeBatchSettings({ langs, voice, preserve, tab });
+  }, [langs, voice, preserve, tab]);
   const addFiles = (selected: File[]) =>
     setFiles((current) => [
       ...current,
@@ -391,7 +398,7 @@ export function BatchPage() {
         <section className="min-w-0 flex-1 overflow-y-auto p-6">
           <div className="mb-5 flex items-center gap-3">
             <div className="inline-flex gap-1 rounded-xl border border-border/50 bg-muted/20 p-1">
-              {['active', 'done', 'failed'].map((value) => (
+              {(['active', 'done', 'failed'] as BatchTab[]).map((value) => (
                 <Button
                   key={value}
                   variant={tab === value ? 'secondary' : 'ghost'}

@@ -46,7 +46,7 @@ def backend_self_url() -> str:
     ``OMNIVOICE_API_URL`` wins when set (reverse proxy, remote worker).
     Otherwise the URL follows the host and port the backend actually binds —
     ``OMNIVOICE_BIND_HOST`` + ``OMNIVOICE_PORT``, the same variables uvicorn
-    and the desktop shells use — so a backend moved off 3900 never calls back
+    and the desktop shells use — so a backend moved off 5023 never calls back
     into a stale default port. Wildcard binds are reached over loopback,
     which the auth gates never challenge.
     """
@@ -99,7 +99,7 @@ def backend_auth_headers(base_url: str) -> dict:
 def share_port_base() -> int:
     """The first port LAN sharing tries to bind on 0.0.0.0.
 
-    Defaults to ``backend_port() + 1`` (e.g. 3901 for the default 3900), but
+    Defaults to ``backend_port() + 1`` (e.g. 3901 for the default 5023), but
     can be overridden with ``OMNIVOICE_SHARE_PORT``. ``enable()`` probes
     upward from here for a free port. Falls back to the default on a missing
     or malformed value — never throws.

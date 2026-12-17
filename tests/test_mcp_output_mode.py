@@ -183,7 +183,7 @@ def test_concurrent_parent_replacement_cannot_escape_base(
 def test_speech_result_resources_is_the_original_contract(monkeypatch):
     from mcp_server import _speech_result
     monkeypatch.setenv("OMNIVOICE_MCP_OUTPUT_MODE", "resources")
-    out = asyncio.run(_speech_result("ab12cd34", 1.5, 2.0, b"RIFF", "http://localhost:3900"))
+    out = asyncio.run(_speech_result("ab12cd34", 1.5, 2.0, b"RIFF", "http://localhost:5023"))
     assert out["wav_base64"] == base64.b64encode(b"RIFF").decode()
     assert "audio_url" not in out and "output_path" not in out
     assert out["output_mode"] == "resources"
@@ -193,8 +193,8 @@ def test_speech_result_files_returns_url_and_writes_under_base(monkeypatch, tmp_
     from mcp_server import _speech_result
     monkeypatch.setenv("OMNIVOICE_MCP_OUTPUT_MODE", "files")
     monkeypatch.setenv("OMNIVOICE_MCP_BASE_PATH", str(tmp_path))
-    out = asyncio.run(_speech_result("ab12cd34", 1.5, 2.0, b"RIFF", "http://localhost:3900/"))
-    assert out["audio_url"] == "http://localhost:3900/audio/ab12cd34.wav"
+    out = asyncio.run(_speech_result("ab12cd34", 1.5, 2.0, b"RIFF", "http://localhost:5023/"))
+    assert out["audio_url"] == "http://localhost:5023/audio/ab12cd34.wav"
     assert "wav_base64" not in out
     written = out["output_path"]
     assert os.path.dirname(os.path.realpath(written)) == os.path.realpath(str(tmp_path))
@@ -208,7 +208,7 @@ def test_speech_result_rejects_traversal_audio_id(monkeypatch, tmp_path):
     monkeypatch.setenv("OMNIVOICE_MCP_OUTPUT_MODE", "files")
     monkeypatch.setenv("OMNIVOICE_MCP_BASE_PATH", str(tmp_path))
     with pytest.raises(ValueError, match="invalid X-Audio-Id"):
-        asyncio.run(_speech_result("../../escape", 1.5, 2.0, b"RIFF", "http://localhost:3900"))
+        asyncio.run(_speech_result("../../escape", 1.5, 2.0, b"RIFF", "http://localhost:5023"))
     assert not (tmp_path.parent / "escape.wav").exists()
 
 
@@ -227,7 +227,7 @@ def test_speech_result_does_not_follow_existing_output_symlink(
     monkeypatch.setenv("OMNIVOICE_MCP_OUTPUT_MODE", "files")
     monkeypatch.setenv("OMNIVOICE_MCP_BASE_PATH", str(tmp_path))
     with pytest.raises(ValueError, match="outside OMNIVOICE_MCP_BASE_PATH"):
-        asyncio.run(_speech_result("ab12cd34", 1.5, 2.0, b"replace", "http://localhost:3900"))
+        asyncio.run(_speech_result("ab12cd34", 1.5, 2.0, b"replace", "http://localhost:5023"))
     assert outside.read_bytes() == b"keep"
 
 
@@ -235,7 +235,7 @@ def test_speech_result_files_without_base_is_url_only_with_a_note(monkeypatch):
     from mcp_server import _speech_result
     monkeypatch.setenv("OMNIVOICE_MCP_OUTPUT_MODE", "files")
     monkeypatch.delenv("OMNIVOICE_MCP_BASE_PATH", raising=False)
-    out = asyncio.run(_speech_result("ab12cd34", 1.5, 2.0, b"RIFF", "http://localhost:3900"))
+    out = asyncio.run(_speech_result("ab12cd34", 1.5, 2.0, b"RIFF", "http://localhost:5023"))
     assert out["audio_url"].endswith("/audio/ab12cd34.wav")
     assert "output_path" not in out and "OMNIVOICE_MCP_BASE_PATH" in out["note"]
     assert "wav_base64" not in out
@@ -245,7 +245,7 @@ def test_speech_result_both_carries_everything(monkeypatch, tmp_path):
     from mcp_server import _speech_result
     monkeypatch.setenv("OMNIVOICE_MCP_OUTPUT_MODE", "both")
     monkeypatch.setenv("OMNIVOICE_MCP_BASE_PATH", str(tmp_path))
-    out = asyncio.run(_speech_result("ab12cd34", "?", "?", b"RIFF", "http://localhost:3900"))
+    out = asyncio.run(_speech_result("ab12cd34", "?", "?", b"RIFF", "http://localhost:5023"))
     assert {"wav_base64", "audio_url", "output_path"} <= set(out)
     assert out["generation_time_s"] == "?"   # header text passes through untouched
 

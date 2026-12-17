@@ -33,7 +33,7 @@ points here. Complete the setup, not just a plan.
 4. **Configure.** Pick a supported voice-cloning engine and acceleration that fit this
    device. Keep working defaults and install required dependencies.
 5. **Verify.** Start the app and check `/health` at the backend address (default
-   `http://localhost:3900`); discover the API through `/openapi.json`. If the chosen
+   `http://localhost:5023`); discover the API through `/openapi.json`. If the chosen
    engine's model shows `"installed": false` in `GET /models`, state its size and
    license and get consent, then send `POST /models/install` with that entry's
    `{"repo_id": "…"}`. Poll `GET /models/install/status`: stop on a `failed` state,

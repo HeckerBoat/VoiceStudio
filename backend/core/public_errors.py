@@ -23,10 +23,10 @@ def provider_failure(kind: str) -> dict[str, str]:
 
 _CPU_GENERATION_TIMEOUT_DETAIL = (
     "Generation ran out of time on this computer's CPU, which renders much "
-    "more slowly than a GPU. The backend is still running. To get it through: "
-    "try a shorter passage, pick a CPU-tuned engine (OmniVoice GGUF or "
-    "Supertonic-3), or raise \"CPU budget\" in Settings → Performance & Device "
-    "and restart the backend."
+    "more slowly than a GPU. VoiceStudio applies no compute-time budget, so "
+    "this job passed the 24-hour stuck-task cap. The backend is still running: "
+    "try a shorter passage, or pick a CPU-tuned engine (OmniVoice GGUF or "
+    "Supertonic-3)."
 )
 
 
@@ -47,9 +47,10 @@ def stream_failure(code: str, *, device: str | None = None) -> dict[str, object]
         "generation_timeout": {
             "code": "generation_timeout",
             "detail": (
-                "Generation exceeded the compute-time limit. The backend is "
-                "still running; try a shorter passage, or raise the "
-                "compute-time budget in Settings → Performance & Device."
+                "Generation hit the 24-hour stuck-task cap and was stopped. "
+                "VoiceStudio applies no compute-time budget, so this only "
+                "happens to a job that never finishes; the backend is still "
+                "running — retry, or try a shorter passage."
             ),
             "retryable": True,
         },
