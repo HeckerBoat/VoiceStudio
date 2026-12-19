@@ -21,6 +21,7 @@ metadata and the backend fallback mirror it.
 - When a task finishes — success, failure, or wedge skip — the backend now reclaims its footprint automatically: a gc pass plus the accelerator's allocator cache (`OMNIVOICE_POST_JOB_CLEANUP=0` disables), and task-registered temp files/dirs are removed with the task
 - GitHub Sponsors is now the lead way to support VoiceStudio — on the Support page, the footer support menu, the repository Sponsor button, and SPONSORS.md (#2918)
 - The audiobook page can import multiple selected Markdown files or a whole folder into a preprocess queue; confirming each file's parameters and pressing Create audiobook queues every file as its own task
+- Importing a script into Audiobook or Stories now pre-fills the output folder too: the output name keeps the script's file name, and the output folder becomes an "Audiobooks" (or "Stories") sub-folder of the directory the script was imported from — created on import if missing, and working in the browser build too through an in-app folder picker
 - The task queue can clear every finished task with one button, asking first before deleting their output audio files
 - The task queue toolbar can select or unselect every task with one click
 

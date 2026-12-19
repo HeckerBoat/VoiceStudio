@@ -422,6 +422,8 @@ export interface VoiceStudioBridge {
     saveAudio(req: SaveAudioRequest): Promise<SaveAudioResult>;
     /** Pick a local output folder (the dialog can start anywhere, drives included). */
     chooseDirectory(title?: string): Promise<DirectorySelection | null>;
+    /** Absolute path of a picked/dropped file (the DOM File carries none); '' when unknown. */
+    pathForFile(file: File): string;
     /** Fetch a backend take into the chosen folder, keeping an existing file intact on failure. */
     saveAudioToDirectory(req: SaveAudioToDirectoryRequest): Promise<SaveAudioResult>;
     /** Delete an exported output file; resolves false when it is already gone. */

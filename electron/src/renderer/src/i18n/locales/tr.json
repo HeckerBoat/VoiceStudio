@@ -1650,6 +1650,7 @@
     "switch_to_dark": "Koyu temaya geç"
   },
   "stories": {
+    "outputFolderName": "Hikâyeler",
     "title": "Hikaye Düzenleyici",
     "subtitle": "Karakter başına seslerle çok kanallı sesli kitap",
     "cast": "Oyuncular",
@@ -1763,6 +1764,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Klasör seç",
     "outputFolderHint": "Mutlak bir yol yazın (örn. D:\\Audiobooks)",
+    "outputFolderName": "Sesli kitaplar",
     "title": "Sesli kitap",
     "tab_script": "Metin",
     "tab_voices": "Sesler",
@@ -1831,6 +1833,10 @@
     "import": "İthalat",
     "import_failed": "İçe aktarma başarısız oldu: {{message}}",
     "import_folder": "Klasörü içe aktar",
+    "pick_title": "Betik dosyası seç",
+    "pick_up": "Üst klasör",
+    "pick_empty": "Bu klasörde betik dosyası yok",
+    "pick_selected": "Seçilenleri içe aktar ({{count}})",
     "queue_skip_hint": "Bu dosyayı görev oluşturmadan atla",
     "queue_skip": "Atla",
     "queue_title": "Ön işleme kuyruğu",

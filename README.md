@@ -29,7 +29,7 @@
 | Create | Produce | Connect |
 | :--- | :--- | :--- |
 | Clone a voice or design your own | Dub videos with timed speech | Local API & MCP for agents |
-| Dictate with a floating widget | Stories, audiobooks & batch jobs with remembered settings — import multiple Markdown files or a whole folder, queue one audiobook per file, and clear the output name when the batch finishes | Reusable recipes & watch folders |
+| Dictate with a floating widget | Stories, audiobooks & batch jobs with remembered settings — import multiple Markdown files or a whole folder, queue one audiobook per file (the output name and an “Audiobooks” sub-folder next to the script are filled in on import), and clear the output name when the batch finishes | Reusable recipes & watch folders |
 
 Start with **VoiceStudio** (default, powered by k2-fsa/OmniVoice), or choose another engine. [Features & engine catalog](docs/feature-catalog.md).
 

@@ -1654,6 +1654,7 @@
     "switch_to_dark": "Переключиться на темную тему"
   },
   "stories": {
+    "outputFolderName": "Истории",
     "title": "Редактор историй",
     "subtitle": "Многодорожечная аудиокнига с голосами каждого персонажа.",
     "cast": "Бросать",
@@ -1767,6 +1768,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Выбрать папку",
     "outputFolderHint": "Введите абсолютный путь (напр. D:\\Audiobooks)",
+    "outputFolderName": "Аудиокниги",
     "title": "Аудиокнига",
     "tab_script": "Сценарий",
     "tab_voices": "Голоса",
@@ -1835,6 +1837,10 @@
     "import": "Импорт",
     "import_failed": "Не удалось импортировать: {{message}}",
     "import_folder": "Импорт папки",
+    "pick_title": "Выбрать файл сценария",
+    "pick_up": "Родительская папка",
+    "pick_empty": "В этой папке нет файлов сценария",
+    "pick_selected": "Импортировать выбранное ({{count}})",
     "queue_skip_hint": "Пропустить этот файл без добавления в очередь задач",
     "queue_skip": "Пропустить",
     "queue_title": "Очередь предобработки",

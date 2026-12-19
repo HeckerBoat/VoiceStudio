@@ -1652,6 +1652,7 @@
     "switch_to_dark": "Passa al tema scuro"
   },
   "stories": {
+    "outputFolderName": "Storie",
     "title": "Redattore di storie",
     "subtitle": "Audiolibro multitraccia con voci per personaggio",
     "cast": "Cast",
@@ -1765,6 +1766,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Scegli cartella",
     "outputFolderHint": "Inserisci un percorso assoluto (es. D:\\Audiobooks)",
+    "outputFolderName": "Audiolibri",
     "title": "Audiolibro",
     "tab_script": "Copione",
     "tab_voices": "Voci",
@@ -1833,6 +1835,10 @@
     "import": "Importa",
     "import_failed": "Importazione non riuscita: {{message}}",
     "import_folder": "Importa cartella",
+    "pick_title": "Scegli un file di script",
+    "pick_up": "Cartella superiore",
+    "pick_empty": "Nessun file di script in questa cartella",
+    "pick_selected": "Importa selezione ({{count}})",
     "queue_skip_hint": "Salta questo file senza creare un'attività",
     "queue_skip": "Salta",
     "queue_title": "Coda di preelaborazione",

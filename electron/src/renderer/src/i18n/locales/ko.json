@@ -1650,6 +1650,7 @@
     "switch_to_dark": "어두운 테마로 전환"
   },
   "stories": {
+    "outputFolderName": "이야기",
     "title": "스토리 편집자",
     "subtitle": "캐릭터별 음성이 포함된 멀티트랙 오디오북",
     "cast": "캐스트",
@@ -1763,6 +1764,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "폴더 선택",
     "outputFolderHint": "절대 경로를 입력하세요 (예: D:\\Audiobooks)",
+    "outputFolderName": "오디오북",
     "title": "오디오북",
     "tab_script": "대본",
     "tab_voices": "음성",
@@ -1831,6 +1833,10 @@
     "import": "가져오기",
     "import_failed": "가져오기 실패: {{message}}",
     "import_folder": "폴더 가져오기",
+    "pick_title": "스크립트 파일 선택",
+    "pick_up": "상위 폴더",
+    "pick_empty": "이 폴더에 스크립트 파일이 없습니다",
+    "pick_selected": "선택 항목 가져오기({{count}})",
     "queue_skip_hint": "이 파일을 건너뛰고 작업에 추가하지 않습니다",
     "queue_skip": "건너뛰기",
     "queue_title": "전처리 대기열",

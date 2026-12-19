@@ -1652,6 +1652,7 @@
     "switch_to_dark": "Cambiar al tema oscuro"
   },
   "stories": {
+    "outputFolderName": "Historias",
     "title": "Editor de historias",
     "subtitle": "Audiolibro multipista con voces por personaje",
     "cast": "Elenco",
@@ -1765,6 +1766,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Elegir carpeta",
     "outputFolderHint": "Escriba una ruta absoluta (ej. D:\\Audiobooks)",
+    "outputFolderName": "Audiolibros",
     "title": "Audiolibro",
     "tab_script": "Guion",
     "tab_voices": "Voces",
@@ -1833,6 +1835,10 @@
     "import": "Importar",
     "import_failed": "Error de importación: {{message}}",
     "import_folder": "Importar carpeta",
+    "pick_title": "Elige un archivo de guion",
+    "pick_up": "Carpeta superior",
+    "pick_empty": "No hay archivos de guion en esta carpeta",
+    "pick_selected": "Importar selección ({{count}})",
     "queue_skip_hint": "Omitir este archivo sin crear una tarea",
     "queue_skip": "Omitir",
     "queue_title": "Cola de preprocesamiento",

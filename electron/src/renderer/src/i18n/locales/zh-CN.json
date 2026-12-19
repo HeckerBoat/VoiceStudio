@@ -1650,6 +1650,7 @@
     "switch_to_dark": "切换到深色主题"
   },
   "stories": {
+    "outputFolderName": "故事",
     "title": "故事编辑器",
     "subtitle": "多轨有声书，为每个角色分配语音",
     "cast": "配音",
@@ -1763,6 +1764,7 @@
     "outputFolder": "输出文件夹",
     "chooseFolder": "选择文件夹",
     "outputFolderHint": "可直接输入任意绝对路径（例如 D:\\有声读物）",
+    "outputFolderName": "有声书",
     "title": "有声读物",
     "tab_script": "文稿",
     "tab_voices": "配音",
@@ -1831,6 +1833,10 @@
     "import": "导入",
     "import_failed": "导入失败：{{message}}",
     "import_folder": "导入文件夹",
+    "pick_title": "选择脚本文案",
+    "pick_up": "上一级",
+    "pick_empty": "此文件夹里没有可导入的脚本文案",
+    "pick_selected": "导入所选（{{count}}）",
     "queue_skip_hint": "跳过当前文件，不加入任务队列",
     "queue_skip": "跳过",
     "queue_title": "预处理队列",

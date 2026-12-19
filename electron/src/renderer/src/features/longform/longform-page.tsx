@@ -18,6 +18,7 @@ import {
   setPendingLocked,
   shiftPendingFile,
   type PendingQueueRequest,
+  type ScriptSource,
 } from '@/lib/preprocess-queue';
 import { useStore } from '@tanstack/react-store';
 import { AudioLinesIcon } from 'lucide-react';
@@ -44,6 +45,7 @@ import {
 } from '@shared/utils/audiobookScript';
 import { BookSettings } from './book-settings';
 import { OutputSettings } from './output-settings';
+import { importedOutputPatch } from './import-output';
 import { duplicateWords } from './book-options';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -80,6 +82,25 @@ import {
 import { SAMPLE_AUDIOBOOK_SCRIPT } from '@shared/data/sampleAudiobook';
 import { useTtsReadiness } from '@/hooks/use-tts-readiness';
 import { comparePinyin, matchPinyin } from '@/lib/pinyin';
+
+/** 文件选择框里的文件，转成导入队列使用的来源描述。 */
+const nativeSource = (file: File): ScriptSource => ({ name: file.name, file });
+
+/**
+ * 让后端把自动填充的输出文件夹（脚本文案上级目录\\有声书）先建出来，
+ * 用户导入后可以直接打开。失败不影响导入：渲染时后端也会创建该目录。
+ */
+async function ensureOutputFolder(path: string): Promise<void> {
+  try {
+    await apiJson('/audiobook/ensure-folder', {
+      method: 'POST',
+      body: JSON.stringify({ path }),
+    });
+  } catch {
+    /* 只是提前建目录，失败由渲染阶段兜底。 */
+  }
+}
+
 export function LongformPage({ mode }: { mode: Mode }) {
   const { t } = useTranslation();
   const session = useLongformSession();
@@ -207,34 +228,42 @@ export function LongformPage({ mode }: { mode: Mode }) {
       onStop={stopLongform}
     />
   );
-  const importFile = async (file: File) => {
+  // The script's text, straight from the file the system picker returned:
+  // Stories keeps .txt/.md/.srt/.vtt as raw text and parses them in the page;
+  // everything else is decoded (and chapterized) by the backend.
+  const scriptText = async (source: ScriptSource) => {
+    if (mode === 'stories' && /\.(txt|md|srt|vtt)$/i.test(source.name)) {
+      return importToText(source.name, await readTextFile(source.file));
+    }
+    const body = new FormData();
+    body.set('file', source.file);
+    const data = await apiJson<{ text: string }>('/audiobook/import', {
+      method: 'POST',
+      body,
+    });
+    return importToText(source.name, data.text);
+  };
+  const importFile = async (source: ScriptSource) => {
     const importEpoch = storiesImportEpoch.current;
     setImporting(true);
     setLocalError(null);
     try {
-      let text: string;
-      if (mode === 'stories' && /\.(txt|md|srt|vtt)$/i.test(file.name))
-        text = importToText(file.name, await readTextFile(file));
-      else {
-        const body = new FormData();
-        body.set('file', file);
-        const data = await apiJson<{ text: string }>('/audiobook/import', {
-          method: 'POST',
-          body,
-        });
-        // The server chapterizes a .md manuscript but keeps its Markdown
-        // formatting; the editor shows — and the engine speaks — plain text.
-        text = importToText(file.name, data.text);
-      }
+      const text = await scriptText(source);
       if (mode === 'stories' && importEpoch !== storiesImportEpoch.current) return;
       // The imported script's file name (extension stripped) names the output
-      // file too, so a batch of scripts does not all render to the same title.
-      const stem = file.name.replace(/\.[^.]+$/, '').trim();
+      // file too, and its folder decides where the render lands, so a batch of
+      // scripts does not all render to the same title / one shared folder.
+      const outputPatch = importedOutputPatch(
+        source.name,
+        getBridge()?.files.pathForFile(source.file) ?? '',
+        t(mode === 'stories' ? 'stories.outputFolderName' : 'audiobook.outputFolderName'),
+      );
       if (mode === 'audiobook') {
-        set({ script: text, ...(stem ? { outputFileName: stem } : {}) });
+        set({ script: text, ...outputPatch });
       } else {
-        set({ importText: text, ...(stem ? { outputFileName: stem } : {}) });
+        set({ importText: text, ...outputPatch });
       }
+      if (outputPatch.outputDir) void ensureOutputFolder(outputPatch.outputDir);
     } catch (cause) {
       if (mode === 'stories' && importEpoch !== storiesImportEpoch.current) return;
       setLocalError(describeError(cause));
@@ -242,11 +271,11 @@ export function LongformPage({ mode }: { mode: Mode }) {
       setImporting(false);
     }
   };
-  // Batch Markdown import (multi-select or folder): keep the extra .md files
-  // in the shared preprocess queue (floating dock, survives page switches) and
-  // load the first one into the editor right away; the rest wait for their turn.
-  const importMarkdownBatch = (fileList: File[]) => {
-    const mdFiles = filterMarkdownFiles(fileList);
+  // Batch Markdown import (multi-select or folder): keep the extra .md files in
+  // the shared preprocess queue (floating dock, survives page switches) and load
+  // the first one into the editor right away; the rest wait for their turn.
+  const importMarkdownBatch = (sources: ScriptSource[]) => {
+    const mdFiles = filterMarkdownFiles(sources);
     if (!mdFiles.length) {
       toast.warning(tr('audiobook.queue_no_md'));
       return;
@@ -282,7 +311,7 @@ export function LongformPage({ mode }: { mode: Mode }) {
   const runPendingRequest = useRef<(request: PendingQueueRequest) => void>(() => {});
   runPendingRequest.current = (request) => {
     if (request.kind === 'skip') skipCurrent();
-    else void importFile(request.file);
+    else void importFile(request.source);
   };
   useEffect(() => {
     if (mode !== 'audiobook' || !pendingRequest) return;
@@ -460,8 +489,9 @@ export function LongformPage({ mode }: { mode: Mode }) {
                   onChange={(e) => {
                     const files = Array.from(e.target.files ?? []);
                     e.target.value = '';
-                    if (mode === 'audiobook' && files.length > 1) importMarkdownBatch(files);
-                    else if (files[0]) void importFile(files[0]);
+                    if (mode === 'audiobook' && files.length > 1)
+                      importMarkdownBatch(files.map(nativeSource));
+                    else if (files[0]) void importFile(nativeSource(files[0]));
                   }}
                 />
               </label>
@@ -482,7 +512,7 @@ export function LongformPage({ mode }: { mode: Mode }) {
                       // read as length 0 and the folder import would no-op.
                       const folderFiles = Array.from(e.target.files ?? []);
                       e.target.value = '';
-                      if (folderFiles.length) importMarkdownBatch(folderFiles);
+                      if (folderFiles.length) importMarkdownBatch(folderFiles.map(nativeSource));
                     }}
                   />
                 </label>

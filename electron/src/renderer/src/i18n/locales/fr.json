@@ -1652,6 +1652,7 @@
     "switch_to_dark": "Passer au thème sombre"
   },
   "stories": {
+    "outputFolderName": "Histoires",
     "title": "Éditeur d'histoires",
     "subtitle": "Livre audio multipiste avec voix par personnage",
     "cast": "Casting",
@@ -1765,6 +1766,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Choisir un dossier",
     "outputFolderHint": "Saisissez un chemin absolu (ex. D:\\Audiobooks)",
+    "outputFolderName": "Livres audio",
     "title": "Livre audio",
     "tab_script": "Script",
     "tab_voices": "Voix",
@@ -1833,6 +1835,10 @@
     "import": "Importer",
     "import_failed": "Échec de l'importation : {{message}}",
     "import_folder": "Importer un dossier",
+    "pick_title": "Choisir un fichier de script",
+    "pick_up": "Dossier parent",
+    "pick_empty": "Aucun fichier de script dans ce dossier",
+    "pick_selected": "Importer la sélection ({{count}})",
     "queue_skip_hint": "Ignorer ce fichier sans créer de tâche",
     "queue_skip": "Passer",
     "queue_title": "File de prétraitement",

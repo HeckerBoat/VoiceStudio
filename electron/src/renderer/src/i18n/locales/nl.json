@@ -1650,6 +1650,7 @@
     "switch_to_dark": "Schakel over naar een donker thema"
   },
   "stories": {
+    "outputFolderName": "Verhalen",
     "title": "Verhalen-editor",
     "subtitle": "Audioboek met meerdere sporen en stemmen per personage",
     "cast": "Gegoten",
@@ -1763,6 +1764,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Map kiezen",
     "outputFolderHint": "Typ een absoluut pad (bijv. D:\\Audiobooks)",
+    "outputFolderName": "Luisterboeken",
     "title": "Audioboek",
     "tab_script": "Script",
     "tab_voices": "Stemmen",
@@ -1831,6 +1833,10 @@
     "import": "Importeren",
     "import_failed": "Importeren mislukt: {{message}}",
     "import_folder": "Map importeren",
+    "pick_title": "Scriptbestand kiezen",
+    "pick_up": "Bovenliggende map",
+    "pick_empty": "Geen scriptbestanden in deze map",
+    "pick_selected": "Selectie importeren ({{count}})",
     "queue_skip_hint": "Dit bestand overslaan zonder een taak aan te maken",
     "queue_skip": "Overslaan",
     "queue_title": "Voorverwerkingswachtrij",

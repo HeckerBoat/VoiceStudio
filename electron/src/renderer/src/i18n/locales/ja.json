@@ -1650,6 +1650,7 @@
     "switch_to_dark": "ダークテーマに切り替える"
   },
   "stories": {
+    "outputFolderName": "物語",
     "title": "ストーリーエディター",
     "subtitle": "キャラクターごとの音声を備えたマルチトラックオーディオブック",
     "cast": "キャスト",
@@ -1763,6 +1764,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "フォルダーを選択",
     "outputFolderHint": "任意の絶対パスを入力してください（例: D:\\Audiobooks）",
+    "outputFolderName": "オーディオブック",
     "title": "オーディオブック",
     "tab_script": "台本",
     "tab_voices": "音声",
@@ -1831,6 +1833,10 @@
     "import": "インポート",
     "import_failed": "インポートに失敗しました: {{message}}",
     "import_folder": "フォルダーをインポート",
+    "pick_title": "スクリプトファイルを選択",
+    "pick_up": "上の階層へ",
+    "pick_empty": "このフォルダにスクリプトファイルはありません",
+    "pick_selected": "選択した項目をインポート（{{count}}）",
     "queue_skip_hint": "このファイルをスキップしてタスクに追加しない",
     "queue_skip": "スキップ",
     "queue_title": "前処理キュー",

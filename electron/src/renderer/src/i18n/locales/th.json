@@ -1650,6 +1650,7 @@
     "switch_to_dark": "เปลี่ยนเป็นธีมสีเข้ม"
   },
   "stories": {
+    "outputFolderName": "เรื่องราว",
     "title": "ตัวแก้ไขเรื่องราว",
     "subtitle": "หนังสือเสียงแบบหลายแทร็กพร้อมเสียงต่อตัวอักษร",
     "cast": "นักแสดง",
@@ -1763,6 +1764,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "เลือกโฟลเดอร์",
     "outputFolderHint": "พิมพ์พาธแบบสัมบูรณ์ (เช่น D:\\Audiobooks)",
+    "outputFolderName": "หนังสือเสียง",
     "title": "หนังสือเสียง",
     "tab_script": "บท",
     "tab_voices": "เสียงพูด",
@@ -1831,6 +1833,10 @@
     "import": "นำเข้า",
     "import_failed": "การนำเข้าล้มเหลว: {{message}}",
     "import_folder": "นำเข้าโฟลเดอร์",
+    "pick_title": "เลือกไฟล์สคริปต์",
+    "pick_up": "โฟลเดอร์บน",
+    "pick_empty": "ไม่มีไฟล์สคริปต์ในโฟลเดอร์นี้",
+    "pick_selected": "นำเข้าที่เลือก ({{count}})",
     "queue_skip_hint": "ข้ามไฟล์นี้โดยไม่สร้างงาน",
     "queue_skip": "ข้าม",
     "queue_title": "คิวประมวลผลเบื้องต้น",

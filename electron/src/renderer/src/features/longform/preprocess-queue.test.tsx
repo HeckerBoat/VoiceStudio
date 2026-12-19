@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { ScriptSource } from '@/lib/preprocess-queue';
 import { PreprocessQueue, filterMarkdownFiles, type Translate } from './preprocess-queue';
 
-function file(name: string): File {
-  return new File(['# Chapter'], name, { type: 'text/markdown' });
+function file(name: string): ScriptSource {
+  return { name, file: new File(['# Chapter'], name, { type: 'text/markdown' }) };
 }
 
 const t: Translate = (key, options) =>

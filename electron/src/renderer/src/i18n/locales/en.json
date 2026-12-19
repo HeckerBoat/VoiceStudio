@@ -1758,6 +1758,7 @@
     "lock_identity": "Lock voice identity"
   },
   "stories": {
+    "outputFolderName": "Stories",
     "title": "Stories Editor",
     "subtitle": "Multi-track audiobook with per-character voices",
     "cast": "Cast",
@@ -1871,6 +1872,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Choose folder",
     "outputFolderHint": "Type any absolute path (e.g. D:\\Audiobooks)",
+    "outputFolderName": "Audiobooks",
     "title": "Audiobook",
     "tab_script": "Script",
     "tab_voices": "Voices",
@@ -1939,6 +1941,10 @@
     "import": "Import",
     "import_failed": "Import failed: {{message}}",
     "import_folder": "Import folder",
+    "pick_title": "Choose a script file",
+    "pick_up": "Up one level",
+    "pick_empty": "No script files in this folder",
+    "pick_selected": "Import selected ({{count}})",
     "queue_skip_hint": "Skip this file without creating a task",
     "queue_skip": "Skip",
     "queue_title": "Preprocess queue",

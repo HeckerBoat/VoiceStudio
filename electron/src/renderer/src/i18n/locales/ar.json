@@ -1658,6 +1658,7 @@
     "switch_to_dark": "التبديل إلى المظهر الداكن"
   },
   "stories": {
+    "outputFolderName": "قصص",
     "title": "محرر القصص",
     "subtitle": "كتاب صوتي متعدد المسارات بأصوات لكل شخصية",
     "cast": "يلقي",
@@ -1771,6 +1772,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "اختيار مجلد",
     "outputFolderHint": "اكتب مسارًا مطلقًا (مثل D:\\Audiobooks)",
+    "outputFolderName": "الكتب الصوتية",
     "title": "كتاب مسموع",
     "tab_script": "النص",
     "tab_voices": "الأصوات",
@@ -1839,6 +1841,10 @@
     "import": "استيراد",
     "import_failed": "فشل الاستيراد: {{message}}",
     "import_folder": "استيراد مجلد",
+    "pick_title": "اختر ملف النص",
+    "pick_up": "المجلد الأعلى",
+    "pick_empty": "لا توجد ملفات نصية في هذا المجلد",
+    "pick_selected": "استيراد المحدد ({{count}})",
     "queue_skip_hint": "تخطي هذا الملف دون إنشاء مهمة",
     "queue_skip": "تخطي",
     "queue_title": "قائمة المعالجة المسبقة",

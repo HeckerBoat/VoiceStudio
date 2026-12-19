@@ -110,7 +110,31 @@ curl -N http://127.0.0.1:5023/tasks/stream/a1b2c3d4e5f6
 
 已中断的有声读物需要重新通过 `POST /audiobook` 创建；前端重启时也不会把中断的有声读物自动重新排队。尚未开始执行的排队任务仍会恢复。
 
-## 5. 注意事项
+## 5. 脚本文案按路径导入（浏览器版目录浏览）
+
+浏览器不会把用户所选文件的本地绝对路径交给页面（只能拿到文件名），而「导入脚本后自动把上级目录\有声书 填到【输出文件夹】」需要绝对路径，所以浏览器版改由后端参与：前端用这三个接口列出目录、按路径读取脚本文案，并提前创建输出文件夹。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/audiobook/browse?path=<绝对目录>` | 列出该目录下的子目录 + 可导入的脚本文案（`.txt/.md/.markdown/.srt/.vtt/.epub/.pdf`），目录在前、按名称排序，单次最多 2000 条；`path` 省略时返回盘符/根目录列表（`entries` 全是目录）。返回 `{path,parent,roots,entries:[{name,path,dir}],truncated}`；相对路径 400、目录不存在 404、无权限 403 |
+| POST | `/audiobook/import-path` | 请求体 `{"path":"D:\\scripts\\第一章.md","chapterize":true}`：按绝对路径读取脚本文案，`chapterize=false` 时返回原文（故事页自行解析 srt/vtt）。返回 `{text,chapters,path,name}`；非脚本文案后缀 400、文件不存在 404、超过 64 MB 400 |
+| POST | `/audiobook/ensure-folder` | 请求体 `{"path":"D:\\scripts\\有声书"}`：校验并创建该输出文件夹（已存在则直接返回）。返回 `{path}`，路径被拒绝或无法创建时 `path` 为 `null`（渲染阶段仍会再创建） |
+
+示例：
+
+```bash
+curl "http://127.0.0.1:5023/audiobook/browse?path=D%3A%5Cscripts"
+# → {"path":"D:\\scripts","parent":"D:\\","roots":["C:\\","D:\\"],
+#    "entries":[{"name":"有声书","path":"D:\\scripts\\有声书","dir":true},
+#               {"name":"第一章.md","path":"D:\\scripts\\第一章.md","dir":false}],"truncated":false}
+
+curl -X POST http://127.0.0.1:5023/audiobook/import-path \
+  -H "Content-Type: application/json" \
+  -d '{"path":"D:\\scripts\\第一章.md"}'
+# → {"text":"# 第一章\n…","chapters":1,"path":"D:\\scripts\\第一章.md","name":"第一章.md"}
+```
+
+## 6. 注意事项
 
 - 服务默认允许跨网络访问（`run_app.bat` 绑定 `0.0.0.0`）。当前未强制登录鉴权，请只在可信网络（如 Tailscale/内网）中暴露 5023。
 - 大文件走流式响应；批量任务请轮询 `/batch/jobs`，不要重复提交相同参数（前端任务队列会按参数去重）。

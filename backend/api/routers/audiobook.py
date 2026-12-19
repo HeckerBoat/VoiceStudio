@@ -31,10 +31,11 @@ import uuid
 from collections.abc import Awaitable, Callable
 
 from core import voice_leases
+from core.browser_guard import reject_cross_site_get
 from core.path_security import portable_filename
 from core.render_trace import call as trace_call, stage as trace_stage
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from typing import Literal
 
@@ -227,35 +228,186 @@ async def audiobook_import(file: UploadFile = File(...)) -> dict:
     with pypdf (pure-Python) then chapterized; plain text gets ``# `` headings
     inserted ahead of obvious chapter-title lines. Returns the script text (for
     the editor) + the resulting chapter count."""
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty file")
+    if len(data) > _IMPORT_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="file too large (max 64 MB)")
+    script = _script_text(file.filename or "", data)
+    if not script.strip():
+        raise HTTPException(status_code=400, detail="no text found in the file")
+    plan = parse_audiobook_script(script)
+    return {"text": script, "chapters": plan.chapter_count}
+
+
+#: Files the in-app browser offers: exactly what the import accepts. The picker
+#: never exposes anything else, so reading a host path can only reach a script.
+_SCRIPT_SUFFIXES = frozenset({".txt", ".md", ".markdown", ".srt", ".vtt", ".epub", ".pdf"})
+#: One folder listing is capped so a huge directory cannot stall the picker.
+_BROWSE_MAX_ENTRIES = 2000
+
+
+class ImportPathRequest(BaseModel):
+    """A script the in-app browser picked by absolute host path."""
+
+    path: str
+    #: ``False`` keeps raw text (the Stories page parses .srt/.vtt itself).
+    chapterize: bool = True
+
+
+class EnsureFolderRequest(BaseModel):
+    path: str
+
+
+def _script_text(name: str, data: bytes, chapterize: bool = True) -> str:
+    """Decode one imported script; ``chapterize=False`` returns raw text."""
     from services.longform_import import (
         chapterize_plaintext,
         epub_to_chapter_script,
         pdf_to_chapter_script,
     )
 
-    name = (file.filename or "").lower()
-    data = await file.read()
-    if not data:
-        raise HTTPException(status_code=400, detail="empty file")
-    if len(data) > _IMPORT_MAX_BYTES:
-        raise HTTPException(status_code=400, detail="file too large (max 64 MB)")
-    if name.endswith(".epub"):
+    low = (name or "").lower()
+    if low.endswith(".epub"):
         try:
-            script = epub_to_chapter_script(data)
+            return epub_to_chapter_script(data)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=f"couldn't parse EPUB: {e}")
-    elif name.endswith(".pdf"):
+    if low.endswith(".pdf"):
         try:
-            script = pdf_to_chapter_script(data)
+            return pdf_to_chapter_script(data)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=f"couldn't parse PDF: {e}")
-    else:
-        from services.text_upload import decode_text_upload
-        script = chapterize_plaintext(decode_text_upload(data))
+    from services.text_upload import decode_text_upload
+
+    text = decode_text_upload(data)
+    return chapterize_plaintext(text) if chapterize else text
+
+
+def _browse_roots() -> list[str]:
+    """Filesystem roots the picker can start from (drives on Windows)."""
+    if os.name != "nt":
+        return ["/"]
+
+    drives = getattr(os, "listdrives", None)
+    if drives is not None:
+        try:
+            return [drive if drive.endswith(("\\", "/")) else f"{drive}\\" for drive in drives()]
+        except OSError:
+            pass
+    return [
+        f"{letter}:\\"
+        for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        if os.path.exists(f"{letter}:\\")
+    ]
+
+
+def _absolute_host_path(raw: str) -> str:
+    """Real path of an absolute host path; 400 on anything ambiguous."""
+    value = (raw or "").strip()
+    if not value or not os.path.isabs(value) or re.search(r"[\x00-\x1f]", value):
+        raise HTTPException(status_code=400, detail="path must be absolute")
+    return os.path.realpath(value)
+
+
+@router.get("/audiobook/browse", dependencies=[Depends(reject_cross_site_get)])
+def audiobook_browse(path: str = "") -> dict:
+    """List folders (and importable scripts) under ``path`` for the script picker.
+
+    Browser clients get no absolute path from a ``<input type=file>``, so the
+    Audiobook/Stories import browses the host through this endpoint and imports
+    the picked file by path. Only directories and script-suffixed files are
+    listed; anything else stays invisible to the UI."""
+    roots = _browse_roots()
+    raw = (path or "").strip()
+    if not raw:
+        return {
+            "path": "",
+            "parent": None,
+            "roots": roots,
+            "entries": [{"name": root, "path": root, "dir": True} for root in roots],
+            "truncated": False,
+        }
+    current = _absolute_host_path(raw)
+    if not os.path.isdir(current):
+        raise HTTPException(status_code=404, detail="folder not found")
+    entries: list[dict] = []
+    truncated = False
+    try:
+        with os.scandir(current) as scan:
+            for entry in scan:
+                if entry.name.startswith("."):
+                    continue
+                try:
+                    is_dir = entry.is_dir()
+                except OSError:
+                    continue
+                if not is_dir and os.path.splitext(entry.name)[1].lower() not in _SCRIPT_SUFFIXES:
+                    continue
+                entries.append({"name": entry.name, "path": entry.path, "dir": is_dir})
+                if len(entries) >= _BROWSE_MAX_ENTRIES:
+                    truncated = True
+                    break
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="folder is not readable")
+    except OSError:
+        raise HTTPException(status_code=400, detail="folder is not readable")
+    entries.sort(key=lambda item: (not item["dir"], item["name"].casefold()))
+    parent = os.path.dirname(current)
+    return {
+        "path": current,
+        "parent": parent if parent and parent != current else None,
+        "roots": roots,
+        "entries": entries,
+        "truncated": truncated,
+    }
+
+
+@router.post("/audiobook/import-path")
+def audiobook_import_path(req: ImportPathRequest) -> dict:
+    """Import a script from an absolute host path (the in-app picker's result).
+
+    Same decoding/chapterizing as ``/audiobook/import``; the picked path is the
+    only difference, and it is what lets the page fill the script's sibling
+    output folder."""
+    resolved = _absolute_host_path(req.path)
+    name = os.path.basename(resolved)
+    if os.path.splitext(name)[1].lower() not in _SCRIPT_SUFFIXES:
+        raise HTTPException(status_code=400, detail="unsupported script type")
+    if not os.path.isfile(resolved):
+        raise HTTPException(status_code=404, detail="file not found")
+    try:
+        size = os.path.getsize(resolved)
+    except OSError:
+        raise HTTPException(status_code=404, detail="file not found")
+    if not size:
+        raise HTTPException(status_code=400, detail="empty file")
+    if size > _IMPORT_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="file too large (max 64 MB)")
+    try:
+        with open(resolved, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        raise HTTPException(status_code=400, detail="file is not readable")
+    script = _script_text(name, data, req.chapterize)
     if not script.strip():
         raise HTTPException(status_code=400, detail="no text found in the file")
     plan = parse_audiobook_script(script)
-    return {"text": script, "chapters": plan.chapter_count}
+    return {
+        "text": script,
+        "chapters": plan.chapter_count,
+        "path": resolved,
+        "name": name,
+    }
+
+
+@router.post("/audiobook/ensure-folder")
+def audiobook_ensure_folder(req: EnsureFolderRequest) -> dict:
+    """Create the auto-filled output folder (``<script dir>/Audiobooks``).
+
+    Best effort: the import still succeeds when the folder is rejected or cannot
+    be created (``path`` is null) — the render path creates it on its own."""
+    return {"path": _resolve_output_dir(req.path)}
 
 
 @router.post("/audiobook/cover")

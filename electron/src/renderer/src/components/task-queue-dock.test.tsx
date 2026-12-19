@@ -165,7 +165,9 @@ it('treats a drag on the collapsed pill as a move, not as opening the dock', () 
 });
 
 it('keeps both pills attached and drags the pair from the preprocess side', () => {
-  setPendingFiles([new File(['# Chapter'], 'chapter.md', { type: 'text/markdown' })]);
+  setPendingFiles([
+    { name: 'chapter.md', file: new File(['# Chapter'], 'chapter.md', { type: 'text/markdown' }) },
+  ]);
   render(<QueueDockGroup />);
 
   const group = screen.getByTestId('queue-dock-group');

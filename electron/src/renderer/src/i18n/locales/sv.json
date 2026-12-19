@@ -1650,6 +1650,7 @@
     "switch_to_dark": "Byt till mörkt tema"
   },
   "stories": {
+    "outputFolderName": "Berättelser",
     "title": "Redaktör för berättelser",
     "subtitle": "Flerspårig ljudbok med röster per karaktär",
     "cast": "Cast",
@@ -1763,6 +1764,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Välj mapp",
     "outputFolderHint": "Ange en absolut sökväg (t.ex. D:\\Audiobooks)",
+    "outputFolderName": "Ljudböcker",
     "title": "Ljudbok",
     "tab_script": "Manus",
     "tab_voices": "Röster",
@@ -1831,6 +1833,10 @@
     "import": "Importera",
     "import_failed": "Import misslyckades: {{message}}",
     "import_folder": "Importera mapp",
+    "pick_title": "Välj skriptfil",
+    "pick_up": "Överordnad mapp",
+    "pick_empty": "Inga skriptfiler i den här mappen",
+    "pick_selected": "Importera valda ({{count}})",
     "queue_skip_hint": "Hoppa över denna fil utan att skapa en uppgift",
     "queue_skip": "Hoppa över",
     "queue_title": "Förbehandlingskö",

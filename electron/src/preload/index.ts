@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type {
   BackendStatus,
   DataRelocationStage,
@@ -133,6 +133,7 @@ const bridge: VoiceStudioBridge = {
     saveAudio: (req: SaveAudioRequest) =>
       ipcRenderer.invoke('files:saveAudio', req) as Promise<SaveAudioResult>,
     chooseDirectory: (title) => ipcRenderer.invoke('files:chooseDirectory', title),
+    pathForFile: (file) => webUtils.getPathForFile(file),
     saveAudioToDirectory: (req) =>
       ipcRenderer.invoke('files:saveAudioToDirectory', req) as Promise<SaveAudioResult>,
     deletePath: (req) => ipcRenderer.invoke('files:deletePath', req) as Promise<boolean>,

@@ -1,4 +1,5 @@
 import { XIcon } from 'lucide-react';
+import type { ScriptSource } from '@/lib/preprocess-queue';
 
 /**
  * Batch folder import for the audiobook page ("导入文件夹" / Import folder).
@@ -8,12 +9,13 @@ import { XIcon } from 'lucide-react';
  * script into the task queue and loads the next file over the editor, until
  * every file in the folder has been queued.
  *
- * Files are kept as `File` handles and read lazily by the page's normal
- * import path, so a large folder costs nothing until its turn comes.
+ * Files are kept as the `File` handles the system picker returned and read
+ * lazily by the page's normal import path, so a large folder costs nothing
+ * until its turn comes.
  */
 
 /** The folder's `.md` files, natural-sorted (chapter files read in order). */
-export function filterMarkdownFiles(files: Iterable<File>): File[] {
+export function filterMarkdownFiles(files: Iterable<ScriptSource>): ScriptSource[] {
   return Array.from(files)
     .filter((file) => /\.md$/i.test(file.name))
     .sort((a, b) =>
@@ -35,7 +37,7 @@ export function PreprocessQueue({
   onImport,
 }: {
   t: Translate;
-  files: readonly File[];
+  files: readonly ScriptSource[];
   locked: boolean;
   onRemove: (index: number) => void;
   onImport: (index: number) => void;

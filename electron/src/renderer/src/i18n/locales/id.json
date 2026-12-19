@@ -1650,6 +1650,7 @@
     "switch_to_dark": "Beralih ke tema gelap"
   },
   "stories": {
+    "outputFolderName": "Cerita",
     "title": "Editor Cerita",
     "subtitle": "Buku audio multi-track dengan suara per karakter",
     "cast": "Pemeran",
@@ -1763,6 +1764,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Pilih folder",
     "outputFolderHint": "Ketik jalur absolut (mis. D:\\Audiobooks)",
+    "outputFolderName": "Buku audio",
     "title": "Buku Audio",
     "tab_script": "Naskah",
     "tab_voices": "Suara",
@@ -1831,6 +1833,10 @@
     "import": "Impor",
     "import_failed": "Impor gagal: {{message}}",
     "import_folder": "Impor folder",
+    "pick_title": "Pilih file skrip",
+    "pick_up": "Folder induk",
+    "pick_empty": "Tidak ada file skrip di folder ini",
+    "pick_selected": "Impor pilihan ({{count}})",
     "queue_skip_hint": "Lewati berkas ini tanpa membuat tugas",
     "queue_skip": "Lewati",
     "queue_title": "Antrean praproses",

@@ -1650,6 +1650,7 @@
     "switch_to_dark": "Chuyển sang chủ đề tối"
   },
   "stories": {
+    "outputFolderName": "Câu chuyện",
     "title": "Biên tập truyện",
     "subtitle": "Sách nói nhiều bản nhạc với giọng nói của mỗi nhân vật",
     "cast": "Truyền",
@@ -1763,6 +1764,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Chọn thư mục",
     "outputFolderHint": "Nhập đường dẫn tuyệt đối (ví dụ: D:\\Audiobooks)",
+    "outputFolderName": "Sách nói",
     "title": "Sách nói",
     "tab_script": "Kịch bản",
     "tab_voices": "Giọng đọc",
@@ -1831,6 +1833,10 @@
     "import": "Nhập khẩu",
     "import_failed": "Nhập không thành công: {{message}}",
     "import_folder": "Nhập thư mục",
+    "pick_title": "Chọn tệp kịch bản",
+    "pick_up": "Thư mục cấp trên",
+    "pick_empty": "Không có tệp kịch bản trong thư mục này",
+    "pick_selected": "Nhập mục đã chọn ({{count}})",
     "queue_skip_hint": "Bỏ qua tệp này mà không tạo tác vụ",
     "queue_skip": "Bỏ qua",
     "queue_title": "Hàng đợi tiền xử lý",

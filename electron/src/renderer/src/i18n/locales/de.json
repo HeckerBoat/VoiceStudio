@@ -1650,6 +1650,7 @@
     "switch_to_dark": "Wechseln Sie zum dunklen Thema"
   },
   "stories": {
+    "outputFolderName": "Geschichten",
     "title": "Story-Editor",
     "subtitle": "Mehrspuriges Hörbuch mit Stimmen pro Charakter",
     "cast": "Besetzung",
@@ -1763,6 +1764,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Ordner wählen",
     "outputFolderHint": "Geben Sie einen absoluten Pfad ein (z.B. D:\\Audiobooks)",
+    "outputFolderName": "Hörbücher",
     "title": "Hörbuch",
     "tab_script": "Skript",
     "tab_voices": "Stimmen",
@@ -1831,6 +1833,10 @@
     "import": "Importieren",
     "import_failed": "Import fehlgeschlagen: {{message}}",
     "import_folder": "Ordner importieren",
+    "pick_title": "Skriptdatei auswählen",
+    "pick_up": "Übergeordneter Ordner",
+    "pick_empty": "Keine Skriptdateien in diesem Ordner",
+    "pick_selected": "Auswahl importieren ({{count}})",
     "queue_skip_hint": "Diese Datei überspringen, ohne eine Aufgabe zu erstellen",
     "queue_skip": "Überspringen",
     "queue_title": "Vorverarbeitungswarteschlange",

@@ -12,6 +12,12 @@
 | `electron/src/renderer/src/features/longform/preprocess-queue.test.tsx` | 上述组件与过滤逻辑的回归测试 |
 | `electron/src/renderer/src/features/longform/longform-page.tsx`（修改） | 有声读物页主页面：新增【导入文件夹】按钮、`pendingFiles` 队列状态、【创建有声读物】时逐个入队并自动加载下一个 md 文件 |
 | `electron/src/renderer/src/i18n/locales/*.json`（修改） | 21 个语言文件新增 `audiobook.import_folder`、`audiobook.queue_title/pending/next/remove/clear/no_md` 键 |
+| `electron/src/renderer/src/features/longform/import-output.ts`（新增） | 导入脚本文案时生成输出设置的补丁：`importedOutputPatch(fileName, filePath, folderName)` 用文件名（去扩展名）填【输出文件名】，用脚本所在上级目录 + 文件夹名（如 `有声书`）填【输出文件夹】，并清空 macOS 沙盒书签；路径未知（Web 构建）时只填文件名 |
+| `electron/src/renderer/src/features/longform/import-output.test.ts`（新增） | 上述补丁函数的回归测试（Windows/POSIX 分隔符、无绝对路径时不改输出文件夹、文件夹名为空时取上级目录） |
+| `electron/src/renderer/src/features/longform/longform-page.tsx`（修改） | 导入脚本文案（单文件/多选/导入文件夹）后调用 `importedOutputPatch`，通过 `bridge.files.pathForFile` 取脚本绝对路径，自动覆盖【输出文件名】与【输出文件夹】；有声读物页与故事页共用同一逻辑 |
+| `electron/src/renderer/src/lib/preprocess-queue.ts`（修改） | 待处理队列的条目类型为 `ScriptSource`（`{name, file}`），保存系统文件选择框给出的 `File` 句柄；`PendingQueueRequest.import` 携带 `source` |
+| `backend/api/routers/audiobook.py`（修改） | 新增浏览器版导入链路：`GET /audiobook/browse`（列目录+脚本文案，相对路径 400/不存在 404/无权限 403，单次上限 2000 条）、`POST /audiobook/import-path`（按绝对路径读取文案并返回 `text/path/name`，`chapterize=false` 返回原文）、`POST /audiobook/ensure-folder`（导入时提前创建「上级目录\\有声书」）；导入解码逻辑抽成 `_script_text` 供上传与按路径两条链路共用 |
+| `backend/tests/test_audiobook_script_paths.py`（新增） | 上述三个接口的回归测试：目录在前排序、根目录列表、相对路径/不存在目录拒绝、按路径导入（章节化与原文）、非脚本文案与超限拒绝、输出文件夹创建 |
 | `tests/test_spa_asset_cache.py` | SPA 资源缓存回归测试：/assets 下哈希资源必须返回 `immutable` 缓存头，`/` 与 `/index.html` 必须返回 `no-cache`，API 路径不受影响 |
 | `backend/main.py`（修改） | 新增 `SpaAssetCacheMiddleware`：为 Vite 哈希资源注入不可变缓存头，消除每次页面加载的 ~60 次 304 重验证往返；`run_app.bat`（修改）：就绪轮询改为单 PowerShell 进程 300ms 快速轮询，后端改用 `.venv` python 直接启动以跳过 `uv run` 开销 |
 | `tests/test_abandoned_hold_expiry.py` | 被放弃任务（僵尸线程）retry 阻断（drain gate）自动到期回归测试：超过 `ABANDONED_HOLD_CAP_S` 后 gate 自动清除并重建 GPU 池（Flush 语义）；近期僵尸仍拒绝并提示自动解除；cap=0 恢复永久阻断；已完成的僵尸不会被计为过期 |

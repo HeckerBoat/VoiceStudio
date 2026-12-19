@@ -7,10 +7,11 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock('@/router', () => ({ router: { navigate } }));
 
 import { clearPendingFiles, pendingQueueStore, setPendingFiles } from '@/lib/preprocess-queue';
+import type { ScriptSource } from '@/lib/preprocess-queue';
 import { PreprocessQueueDock } from './preprocess-queue-dock';
 
-function file(name: string): File {
-  return new File(['# Chapter'], name, { type: 'text/markdown' });
+function file(name: string): ScriptSource {
+  return { name, file: new File(['# Chapter'], name, { type: 'text/markdown' }) };
 }
 
 function dockElement() {
@@ -55,7 +56,7 @@ it('hands a clicked file to the audiobook page and drops it from the queue', () 
 
   const request = pendingQueueStore.state.request;
   expect(request?.kind).toBe('import');
-  expect(request?.kind === 'import' && request.file.name).toBe('ch2.md');
+  expect(request?.kind === 'import' && request.source.name).toBe('ch2.md');
   expect(pendingQueueStore.state.files.map((item) => item.name)).toEqual(['ch1.md']);
   expect(navigate).toHaveBeenCalledWith({ to: '/audiobook' });
 });

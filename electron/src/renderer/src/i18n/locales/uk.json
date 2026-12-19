@@ -1654,6 +1654,7 @@
     "switch_to_dark": "Переключитися на темну тему"
   },
   "stories": {
+    "outputFolderName": "Історії",
     "title": "Редактор історій",
     "subtitle": "Багатоканальна аудіокнига з озвученням кожного персонажа",
     "cast": "акторський склад",
@@ -1767,6 +1768,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Вибрати теку",
     "outputFolderHint": "Введіть абсолютний шлях (напр. D:\\Audiobooks)",
+    "outputFolderName": "Аудіокниги",
     "title": "Аудіокнига",
     "tab_script": "Сценарій",
     "tab_voices": "Голоси",
@@ -1835,6 +1837,10 @@
     "import": "Імпорт",
     "import_failed": "Помилка імпорту: {{message}}",
     "import_folder": "Імпорт папки",
+    "pick_title": "Вибрати файл сценарію",
+    "pick_up": "Батьківська папка",
+    "pick_empty": "У цій папці немає файлів сценарію",
+    "pick_selected": "Імпортувати вибране ({{count}})",
     "queue_skip_hint": "Пропустити цей файл без додавання до черги завдань",
     "queue_skip": "Пропустити",
     "queue_title": "Черга попередньої обробки",

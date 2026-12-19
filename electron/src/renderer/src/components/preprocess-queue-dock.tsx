@@ -179,7 +179,10 @@ export function QueueDockGroup() {
       )}
       style={position ? { left: position.x, top: position.y } : undefined}
     >
-      <PreprocessQueueDock onDragStart={startDrag} consumeSuppressedClick={consumeSuppressedClick} />
+      <PreprocessQueueDock
+        onDragStart={startDrag}
+        consumeSuppressedClick={consumeSuppressedClick}
+      />
       <TaskQueueDock
         attached={files.length > 0}
         onDragStart={startDrag}
@@ -189,10 +192,7 @@ export function QueueDockGroup() {
   );
 }
 
-export function PreprocessQueueDock({
-  onDragStart,
-  consumeSuppressedClick,
-}: DockDragProps) {
+export function PreprocessQueueDock({ onDragStart, consumeSuppressedClick }: DockDragProps) {
   const { t } = useTranslation();
   const { files, locked } = usePendingQueue();
   const [open, setOpen] = useState(false);
@@ -206,9 +206,9 @@ export function PreprocessQueueDock({
   };
 
   const importAt = (index: number) => {
-    const file = takePendingFile(index);
-    if (!file) return;
-    run({ kind: 'import', file });
+    const source = takePendingFile(index);
+    if (!source) return;
+    run({ kind: 'import', source });
   };
 
   if (!open) {

@@ -1,5 +1,23 @@
 # 已完成功能需求记录
 
+## 2026-12-19 【导入】按钮直接弹出系统文件选择框（移除应用内选择器）
+
+- 【有声读物】/【故事】页点【导入】只弹出系统文件选择框（浏览器版同样是 `input type=file` 的原生选择框），不再弹出应用内「选择脚本文案」目录浏览窗口；【导入文件夹】同理走原生目录选择。
+- 删除 `electron/src/renderer/src/features/longform/script-picker.tsx` 与其测试；`longform-page.tsx` 去掉 `picker` 状态与桌面/浏览器分支，统一使用文件选择框返回的 `File`。
+- 导入流程回到单一路径：`POST /audiobook/import`（multipart 上传）或故事页前端直读；`lib/preprocess-queue.ts` 的 `ScriptSource` 收敛为 `{name, file}`。
+- 浏览器版不再有脚本绝对路径，导入时只自动填充【输出文件名】，【输出文件夹】保持用户当前设置（桌面版仍用 `files.pathForFile` 填充）。
+- 涉及文件：`electron/src/renderer/src/features/longform/longform-page.tsx`、`features/longform/preprocess-queue.tsx`、`lib/preprocess-queue.ts`；删除 `script-picker.tsx`、`script-picker.test.tsx`。
+
+## 2026-12-19 导入脚本文案自动填充【输出文件名】和【输出文件夹】
+
+- 【有声读物】页与【故事】页共用同一套输出设置（输出文件名、输出文件夹、拼接预览）与同一个导入流程，两页行为一致。
+- 点击【导入】（单文件、多选）或【导入文件夹】批量导入后，自动用脚本文件名（去扩展名）覆盖填充【输出文件名】，并用「脚本文案所在上级目录/有声书」拼装后覆盖填充【输出文件夹】（【故事】页用同语言下的【故事】文件夹名）。该文件夹在导入时就被创建（`POST /audiobook/ensure-folder`），没有则新建。
+- 浏览器版（`run_app.bat` 打开的 http://127.0.0.1:5023）拿不到 `<input type=file>` 的本地绝对路径：当时改为应用内目录浏览（`GET /audiobook/browse` + `POST /audiobook/import-path`）。该选择器已于 2026-12-19 按用户要求移除，浏览器版现在直接用系统文件框，只自动填充【输出文件名】。
+- 桌面版（Electron）继续用系统文件框：脚本绝对路径由 preload 的 `files.pathForFile`（`webUtils.getPathForFile`）取得。
+- 自动填充会清空该目录的 macOS 沙盒书签（不是文件选择器的授权目录）；文件夹名走 i18n 键 `audiobook.outputFolderName`（zh-CN 为「有声书」）与 `stories.outputFolderName`（zh-CN 为「故事」），其余语言各自翻译。
+- 待处理队列存放的不再是 `File`，而是 `ScriptSource`（`{name, file?|path?}`），悬浮列表与「点击文件名直接导入」对两种来源都成立。
+- 涉及文件：`electron/src/renderer/src/features/longform/import-output.ts`（新增）、`script-picker.tsx`（新增）、`script-picker.test.tsx`（新增）、`longform-page.tsx`、`lib/preprocess-queue.ts`、`features/longform/preprocess-queue.tsx`、`components/preprocess-queue-dock.tsx`、`electron/src/preload/index.ts`/`index.d.ts`、`electron/src/renderer/src/i18n/locales/*.json`（21 个）、`backend/api/routers/audiobook.py`；回归测试：`import-output.test.ts`、`backend/tests/test_audiobook_script_paths.py`。
+
 ## 2026-12-15 创建最后一个待处理有声读物后清空输出文件名
 
 - 点击【创建有声读物】并成功入队后，如果【待处理列表】已空，则自动清空【输出设置】-【输出文件名】；如果仍有后续文件，则继续自动导入并填入下一个文件名。

@@ -1654,6 +1654,7 @@
     "switch_to_dark": "Przełącz na ciemny motyw"
   },
   "stories": {
+    "outputFolderName": "Opowieści",
     "title": "Redaktor opowiadań",
     "subtitle": "Wielościeżkowy audiobook z głosami poszczególnych postaci",
     "cast": "Obsada",
@@ -1767,6 +1768,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Wybierz folder",
     "outputFolderHint": "Wpisz ścieżkę bezwzględną (np. D:\\Audiobooks)",
+    "outputFolderName": "Audiobooki",
     "title": "Książka audio",
     "tab_script": "Scenariusz",
     "tab_voices": "Głosy",
@@ -1835,6 +1837,10 @@
     "import": "Importuj",
     "import_failed": "Import nie powiódł się: {{message}}",
     "import_folder": "Importuj folder",
+    "pick_title": "Wybierz plik skryptu",
+    "pick_up": "Folder nadrzędny",
+    "pick_empty": "Brak plików skryptu w tym folderze",
+    "pick_selected": "Importuj zaznaczone ({{count}})",
     "queue_skip_hint": "Pomiń ten plik bez dodawania do kolejki zadań",
     "queue_skip": "Pomiń",
     "queue_title": "Kolejka wstępnego przetwarzania",

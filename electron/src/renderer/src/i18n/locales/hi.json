@@ -1650,6 +1650,7 @@
     "switch_to_dark": "डार्क थीम पर स्विच करें"
   },
   "stories": {
+    "outputFolderName": "कहानियाँ",
     "title": "कहानियाँ संपादक",
     "subtitle": "प्रति-चरित्र आवाजों के साथ मल्टी-ट्रैक ऑडियोबुक",
     "cast": "कास्ट",
@@ -1763,6 +1764,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "फ़ोल्डर चुनें",
     "outputFolderHint": "कोई भी absolute path दर्ज करें (उदा. D:\\Audiobooks)",
+    "outputFolderName": "ऑडियोबुक",
     "title": "ऑडियोबुक",
     "tab_script": "स्क्रिप्ट",
     "tab_voices": "आवाज़ें",
@@ -1831,6 +1833,10 @@
     "import": "आयात करें",
     "import_failed": "आयात विफल: {{message}}",
     "import_folder": "फ़ोल्डर आयात करें",
+    "pick_title": "स्क्रिप्ट फ़ाइल चुनें",
+    "pick_up": "ऊपरी फ़ोल्डर",
+    "pick_empty": "इस फ़ोल्डर में कोई स्क्रिप्ट फ़ाइल नहीं है",
+    "pick_selected": "चुने हुए आयात करें ({{count}})",
     "queue_skip_hint": "कार्य बनाए बिना इस फ़ाइल को छोड़ें",
     "queue_skip": "छोड़ें",
     "queue_title": "प्रीप्रोसेसिंग कतार",

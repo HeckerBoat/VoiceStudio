@@ -1652,6 +1652,7 @@
     "tagline": "Clonagem de voz local. Nada sai da sua máquina."
   },
   "stories": {
+    "outputFolderName": "Histórias",
     "title": "Editor de histórias",
     "subtitle": "Audiolivro multitrilha com vozes por personagem",
     "cast": "Elenco",
@@ -1765,6 +1766,7 @@
     "outputFolder": "Output folder",
     "chooseFolder": "Escolher pasta",
     "outputFolderHint": "Digite um caminho absoluto (ex. D:\\Audiobooks)",
+    "outputFolderName": "Audiolivros",
     "title": "Audiolivro",
     "tab_script": "Roteiro",
     "tab_voices": "Vozes",
@@ -1833,6 +1835,10 @@
     "import": "Importar",
     "import_failed": "Falha na importação: {{message}}",
     "import_folder": "Importar pasta",
+    "pick_title": "Escolher um arquivo de roteiro",
+    "pick_up": "Pasta superior",
+    "pick_empty": "Nenhum arquivo de roteiro nesta pasta",
+    "pick_selected": "Importar seleção ({{count}})",
     "queue_skip_hint": "Ignorar este arquivo sem criar uma tarefa",
     "queue_skip": "Ignorar",
     "queue_title": "Fila de pré-processamento",
