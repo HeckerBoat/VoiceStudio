@@ -1,5 +1,13 @@
 # 已完成功能需求记录
 
+## 2026-12-20 新增 `run_app.sh`（Linux 环境一键启动）
+
+- 项目根目录新增 `run_app.sh`，Linux（及 macOS）下执行 `./run_app.sh` 即可启动；首次使用需 `chmod +x run_app.sh`（仓库脚本权限位在不同文件系统上会丢失）。
+- 行为与 `run_app.bat` 对齐：每次启动清空启动器日志（`~/.local/state/VoiceStudio/run.log`）和后端运行日志（数据目录默认 `~/.omnivoice`，可用 `OMNIVOICE_DATA_DIR` 覆盖）；已在运行/启动中的后端直接复用并打开浏览器；端口 5023 被别的程序占用时报错退出；检查 `curl`/`uv`/`node`/`bun`；`.venv` 缺失时执行 `uv sync --locked`；`frontend/dist/index.html` 缺失时执行 `bun run --cwd electron build:web`。
+- 后端由 `.venv/bin/python -m uvicorn main:app --app-dir backend --host 0.0.0.0 --port 5023` 后台启动，日志通过 `tail -f` 同时输出到终端与 `run.log`（不改后端实现）；就绪探测只打 `/startup/progress`（120 秒预算，`failed` 立即失败），就绪后 `xdg-open`/`open` 打开 `http://127.0.0.1:5023`，无图形会话（无 `DISPLAY`/`WAYLAND_DISPLAY`）时只打印 URL。
+- 打印 `对外提供服务 socket: 100.93.80.112:5023`；`Ctrl+C` 由 `trap` 收尾，先正常停止后端，超时再 `SIGKILL`，不留孤儿进程。
+- 涉及文件：`run_app.sh`（新增）、`tests/test_run_app_sh.py`（新增）、`README.md`、`README_CN.md`（快速启动补充 Linux/macOS 用法）。
+
 ## 2026-12-19 【导入】按钮直接弹出系统文件选择框（移除应用内选择器）
 
 - 【有声读物】/【故事】页点【导入】只弹出系统文件选择框（浏览器版同样是 `input type=file` 的原生选择框），不再弹出应用内「选择脚本文案」目录浏览窗口；【导入文件夹】同理走原生目录选择。

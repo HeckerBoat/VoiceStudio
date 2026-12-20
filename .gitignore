@@ -75,6 +75,8 @@ omnivoice_data/
 /results/
 /download
 /run*
+!/run_app.bat
+!/run_app.sh
 *.db
 *.db-shm
 *.db-wal

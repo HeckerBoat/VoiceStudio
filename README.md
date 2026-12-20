@@ -126,11 +126,13 @@ Add `-- --install` for the networked managed-runtime installation check.
 </details>
 
 <details>
-<summary><strong>Windows quick start (web UI)</strong></summary>
+<summary><strong>Windows / Linux quick start (web UI)</strong></summary>
 
 On Windows, double-click **`run_app.bat`** in the project root to launch VoiceStudio in your browser. The script checks dependencies (`uv`, `node`), builds the web UI on first run, starts the local backend, and opens `http://127.0.0.1:5023`. Close the command window to stop the backend.
 
-Prerequisites: [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org/) must be on your `PATH`. The Python virtual environment (`.venv`) is created automatically on first run.
+On Linux (and macOS), run **`./run_app.sh`** in the project root — `chmod +x run_app.sh` once if needed. It performs the same steps, streams backend logs into the terminal and `~/.local/state/VoiceStudio/run.log`, and stops the backend on `Ctrl+C`.
+
+Prerequisites: [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org/) must be on your `PATH`. The Python virtual environment (`.venv`) is created automatically on first run. The Linux/macOS launcher also needs `curl`.
 
 </details>
 

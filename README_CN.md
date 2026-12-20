@@ -113,11 +113,13 @@ bun run dev
 </details>
 
 <details>
-<summary><strong>Windows 快速启动（Web 界面）</strong></summary>
+<summary><strong>Windows / Linux 快速启动（Web 界面）</strong></summary>
 
 在 Windows 上，双击项目根目录下的 **`run_app.bat`** 即可在浏览器中启动 VoiceStudio。脚本会自动检查依赖（`uv`、`node`）、首次运行时构建 Web 界面、启动本地后端，并打开 `http://127.0.0.1:5023`。关闭命令行窗口即可停止后端。
 
-前置条件：[uv](https://docs.astral.sh/uv/) 和 [Node.js](https://nodejs.org/) 需在 `PATH` 中。Python 虚拟环境（`.venv`）会在首次运行时自动创建。
+在 Linux（及 macOS）上，在项目根目录执行 **`./run_app.sh`**（首次使用可先 `chmod +x run_app.sh`）。脚本执行同样的步骤，后端日志会同时输出到终端和 `~/.local/state/VoiceStudio/run.log`，按 `Ctrl+C` 停止后端。
+
+前置条件：[uv](https://docs.astral.sh/uv/) 和 [Node.js](https://nodejs.org/) 需在 `PATH` 中。Python 虚拟环境（`.venv`）会在首次运行时自动创建；Linux/macOS 启动脚本还需要 `curl`。
 
 </details>
 
